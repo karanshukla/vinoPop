@@ -10,6 +10,12 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-06
+
+### ⚙️ Dependencies
+
+- OpenVINO 2026.5.0 and vinoSpeak 1.2.0 for the offline AI, in step with vinoWhisper 1.11.1. The first NPU load of the language model after upgrading recompiles once, which takes about two minutes.
+
 ## [1.8.2] - 2026-11-27
 
 ### 🎨 Changed
@@ -335,7 +341,8 @@ Wayland is KDE only (other compositors run under XWayland).
 Versions before 1.0.0 are LinuxPop's; see its
 [releases](https://github.com/GaimsDevSoftware/linuxpop/releases).
 
-[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.8.2...HEAD
+[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.8.3...HEAD
+[1.8.3]: https://github.com/karanshukla/vinoPop/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/karanshukla/vinoPop/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/karanshukla/vinoPop/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/karanshukla/vinoPop/compare/v1.7.0...v1.8.0
