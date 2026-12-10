@@ -58,7 +58,7 @@ def pin_as_snippet(text: str) -> None:
     if ch is None or not hasattr(ch, "_create_snippet"):
         notify(
             "Snippets unavailable",
-            "Snippets need the Clipboard history plugin enabled.",
+            "Enable the Clipboard history plugin to use snippets.",
             "dialog-warning",
         )
         return
@@ -86,7 +86,7 @@ def pin_as_snippet(text: str) -> None:
         content.append(name_lbl)
         name_entry = Gtk.Entry()
         name_lbl.set_mnemonic_widget(name_entry)
-        name_entry.set_placeholder_text("Short label so you'll recognise it")
+        name_entry.set_placeholder_text("Short label")
         name_entry.set_activates_default(True)
         content.append(name_entry)
 
@@ -165,7 +165,7 @@ def replace_selection(new_text: str) -> None:
     if not backend.can_paste():
         notify(
             "Copied to clipboard",
-            "Auto-paste isn't available here - press Ctrl+V to paste.",
+            "Press Ctrl+V to paste.",
             "edit-paste",
         )
 
@@ -201,7 +201,7 @@ def open_web_url(url: str) -> bool:
     if scheme not in _WEB_SCHEMES:
         shown = f"{scheme}:" if scheme else "a link without a scheme"
         print(f"[actions] refused to open {shown} link")
-        notify("Link not opened", f"Not opening {shown}: only web links open from here")
+        notify("Link not opened", f"Only web links can be opened ({shown})")
         return False
     from platform_backend import get_backend
 
@@ -218,7 +218,7 @@ def _open_file_url(url: str) -> None:
     path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
     folder = path if os.path.isdir(path) else os.path.dirname(path)
     if not folder or not os.path.isdir(folder):
-        notify("Folder not found", f"No such folder: {folder or path}")
+        notify("Folder not found", f"No folder at {folder or path}")
         return
     try:
         subprocess.Popen(["xdg-open", folder], start_new_session=True, env=_desktop_env())
@@ -387,11 +387,9 @@ def _confirm_heading(cmd: str) -> str:
     return "Run this command?" if n <= 1 else f"Run these {n} lines?"
 
 
-_EXPLAIN_ONE_LINE = "Press <b>Run</b> to launch it as-is, <b>Edit</b> to tweak it first."
-_EXPLAIN_SEVERAL_LINES = (
-    "Check every line, then press <b>Run</b> (or Ctrl+Enter). <b>Edit</b> to tweak it first."
-)
-_EXPLAIN_EDITING = "<b>Editing</b> -- Ctrl+Enter to run, Esc to cancel."
+_EXPLAIN_ONE_LINE = "Press <b>Run</b> to execute, or <b>Edit</b> to change it first."
+_EXPLAIN_SEVERAL_LINES = "Review every line, then press <b>Run</b> (Ctrl+Enter) or <b>Edit</b>."
+_EXPLAIN_EDITING = "<b>Editing</b> — Ctrl+Enter to run, Esc to cancel."
 
 
 def _enter_confirms(ctrl: bool, editing: bool, multiline: bool) -> bool:
@@ -503,7 +501,7 @@ class _ConfirmRunDialog:
         row.append(self._cancel)
 
         self._edit = Gtk.Button(label="Edit")
-        self._edit.set_tooltip_text("Unlock the command for editing")
+        self._edit.set_tooltip_text("Edit command")
         self._edit.connect("clicked", lambda *_: self._start_editing())
         row.append(self._edit)
 

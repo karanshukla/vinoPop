@@ -59,10 +59,10 @@ def fetch_latest(timeout: float = 10.0) -> str:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
             payload = response.read(1 << 20).decode("utf-8", "replace")
     except OSError as exc:
-        raise RuntimeError("Couldn't reach GitHub to check. Try again when you're online.") from exc
+        raise RuntimeError("Couldn't reach GitHub. Check your connection and try again.") from exc
     tag = latest_tag(payload)
     if tag is None:
-        raise RuntimeError("GitHub's answer had no release in it.")
+        raise RuntimeError("No release found in GitHub response.")
     return tag
 
 

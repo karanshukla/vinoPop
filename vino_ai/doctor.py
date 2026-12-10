@@ -291,7 +291,7 @@ def _models() -> list[Result]:
             Result(
                 UNKNOWN,
                 "llm model",
-                f"{model.label} not downloaded yet; the first AI action fetches it ({model.size})",
+                f"{model.label} not downloaded yet; downloaded on first AI action",
             )
         ]
     return results + [_model_files(model, path)]
@@ -310,7 +310,7 @@ def _tts_model() -> list[Result]:
             Result(
                 UNKNOWN,
                 "tts model",
-                f"{kokoro.MODEL_ID} not downloaded yet; the first Read aloud fetches it (~160 MB)",
+                f"{kokoro.MODEL_ID} not downloaded yet; downloaded on first Read aloud",
             )
         ]
     if not kokoro.model_is_ready(path):

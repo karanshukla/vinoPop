@@ -128,7 +128,7 @@
     "file": "text_transformations.py",
     "version": 3,
     "title": "Text transformations bundle",
-    "description": "Reverse, sort lines, deduplicate, trim, strip HTML, remove diacritics, ASCII-only, swap case - 8 buttons in one plugin",
+    "description": "Reverse, sort lines, deduplicate, trim, strip HTML, remove diacritics, ASCII-only, swap case.",
     "category": "Productivity",
     "tags": [
       "text",
@@ -241,7 +241,7 @@
     "file": "pypi-lookup.json",
     "version": 1,
     "title": "PyPI package lookup",
-    "description": "Opens https://pypi.org/project/<your-selection>/",
+    "description": "Opens https://pypi.org/project/<selection>/",
     "category": "Web shortcuts",
     "tags": [
       "web",
@@ -254,7 +254,7 @@
     "file": "npm-lookup.json",
     "version": 1,
     "title": "npm package lookup",
-    "description": "Opens https://www.npmjs.com/package/<your-selection>",
+    "description": "Opens https://www.npmjs.com/package/<selection>",
     "category": "Web shortcuts",
     "tags": [
       "web",

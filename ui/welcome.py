@@ -51,7 +51,7 @@ def show_welcome_dialog(
     hero = Adw.StatusPage(
         icon_name="vinopop",
         title="Welcome to vinoPop",
-        description="A floating popup of context-aware actions for any text you select.",
+        description="Actions for any text you select.",
     )
     hero.add_css_class("compact")
 
@@ -66,25 +66,23 @@ def show_welcome_dialog(
         (
             1,
             "Highlight text",
-            "Select text in any app: a link, an error message, or a paragraph.",
+            "Select text in any app.",
         ),
         (
             2,
-            "Click a popup button",
-            "vinoPop displays a floating action bar tailored to your selection.",
+            "Pick an action",
+            "Click a button in the bar above your selection.",
         ),
         (
             3,
             "Open Settings and plugins",
-            "Open vinoPop from your application menu or system tray icon to access "
-            "Settings, the Plugin Manager, and custom actions.",
+            "Use the tray icon or app menu to customize settings and actions.",
         ),
         (
             4,
-            "Starter plugins are ready",
-            "Editing tools, clipboard history, word count, text transforms, offline AI "
-            "and translation, plus Google, Wikipedia, and YouTube search are preinstalled. "
-            "Open the Plugin Manager to add developer tools, a calculator, QR codes, and more.",
+            "Built-in plugins",
+            "Editing, clipboard history, word count, transforms, web search, and "
+            "offline AI are ready. Add more in the Plugin Manager.",
         ),
     ]:
         row = Adw.ActionRow(title=head, subtitle=body)

@@ -1204,15 +1204,13 @@ class PopupWindow:
         """A +N chip for the actions the cap hid; it opens Plugin Manager →
         Order, where they can be moved up."""
         tooltip = (
-            f"{hidden} more action{'s' if hidden != 1 else ''} hidden by the "
-            f"popup limit ({cap}). Click to reorder in Plugin Manager."
+            f"{hidden} more action{'s' if hidden != 1 else ''} (limit {cap}). Click to reorder."
         )
 
         def _on_click(_btn):
             actions.notify(
                 f"{hidden} action{'s' if hidden != 1 else ''} hidden",
-                "Open Plugin Manager → Order to reorder, or raise "
-                "the popup limit in Settings → Appearance.",
+                "Reorder actions in Plugin Manager → Order, or raise the limit in Settings → Appearance.",
                 "dialog-information",
                 4000,
             )
