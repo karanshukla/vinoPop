@@ -2229,210 +2229,169 @@ class _PickerTabs:
 
 
 _GUIDE_INTRO = (
-    "<span fgalpha='55%'>A <b>snippet</b> is a "
-    "piece of text you save once and reuse forever. Your "
-    "email signature, a phone number, a reply to a "
-    "frequently asked question, a bug-report template - "
-    "anything you find yourself typing more than twice.</span>"
+    "<span fgalpha='55%'>A <b>snippet</b> is reusable text—an email signature, "
+    "phone number, or template—you can paste or expand anywhere.</span>"
 )
 # (number, heading, body markup)
 _GUIDE_WAYS_TO_USE = [
     (
         "1.",
-        "Pick it from the list",
-        "Open the clipboard picker (your shortcut, usually "
-        "<tt>Super+Shift+V</tt>), go to the <b>Snippets</b> tab, "
-        "click the one you want. It pastes wherever your cursor is.",
+        "Pick from the list",
+        "Open the clipboard picker (usually <tt>Super+Shift+V</tt>), switch to "
+        "<b>Snippets</b>, and click an item to paste it.",
     ),
     (
         "2.",
         "Type a trigger",
-        "If you give a snippet a shortcut like <tt>;email</tt>, "
-        "you can type <tt>;email</tt> followed by a space "
-        "anywhere on your computer and vinoPop replaces it "
-        "with the full text. Starting your triggers with a "
-        "non-letter character (<tt>;</tt>, <tt>:</tt>, "
-        "<tt>!</tt>, <tt>@</tt>) is the usual convention - it "
-        "keeps them from clashing with real words you type. "
-        "One snippet can have many triggers, comma-separated: "
-        "<tt>;email, ;e, em</tt>. Triggers must be turned on "
-        "in Settings -> Hotkeys.",
+        "Give a snippet a trigger like <tt>;email</tt> (or multiple, comma-separated: "
+        "<tt>;email, ;e</tt>). Typing it followed by Space or Tab expands it automatically. "
+        "Starting triggers with punctuation (<tt>;</tt>, <tt>:</tt>, <tt>!</tt>, <tt>@</tt>) "
+        "prevents accidental expansion. Enable triggers under Settings → Clipboard &amp; Snippets.",
     ),
     (
         "3.",
-        "Let it fill in the blanks",
-        "A snippet can contain little tags like <tt>{date}</tt> "
-        "or <tt>{ask:Name}</tt>. They're called <b>placeholders</b> "
-        "and they get filled in for you when you paste - "
-        "today's date, your clipboard, an answer to a question, etc.",
+        "Use placeholders",
+        "Tags like <tt>{date}</tt> or <tt>{ask:Name}</tt> fill in dynamically when pasted.",
     ),
 ]
 # (token, description markup)
 _GUIDE_PLACEHOLDERS = [
-    ("{date}", "Today's date - e.g. 2026-05-27."),
-    ("{time}", "Current time - e.g. 14:30."),
-    ("{datetime}", "Both at once - 2026-05-27 14:30."),
-    ("{weekday}", "Name of the day, in your system language - e.g. Wednesday."),
+    ("{date}", "Current date (YYYY-MM-DD)."),
+    ("{time}", "Current time (HH:MM)."),
+    ("{datetime}", "Current date and time."),
+    ("{weekday}", "Day of the week in your system language."),
     (
         "{date:FORMAT}",
-        "Custom date format. <tt>%A</tt>=weekday, <tt>%d</tt>=day, "
-        "<tt>%B</tt>=month name, <tt>%Y</tt>=year, <tt>%V</tt>=week number. "
-        "Example: <tt>{date:%A %d %B}</tt> → Wednesday 27 May.",
+        "Custom date format (<tt>%A</tt>=weekday, <tt>%d</tt>=day, "
+        "<tt>%B</tt>=month, <tt>%Y</tt>=year, <tt>%V</tt>=week). Example: <tt>{date:%A %d %B}</tt>.",
     ),
     (
         "{date:+7d}",
-        "Date math: shift by days (d), weeks (w), months "
-        "(m≈30 days), years (y). <tt>+7d</tt> = a week from now. "
-        "Combine with format: <tt>{date:+7d:%A}</tt>.",
+        "Date offset by days (d), weeks (w), months (m), or years (y), "
+        "optionally with a format like <tt>{date:+7d:%A}</tt>.",
     ),
-    ("{name}", "Your full name, taken from your user account."),
-    ("{clipboard}", "Whatever's currently on your clipboard at paste time."),
+    ("{name}", "Your full name from your user account."),
+    ("{clipboard}", "Current clipboard text."),
     (
         "{selection}",
-        "Whatever you have highlighted on screen right now. "
-        "Lets you build wrap-the-selection snippets like "
-        '<tt>Quote: "{selection}"</tt> or <tt>TODO: {selection}</tt>.',
+        'Currently highlighted text (e.g. <tt>Quote: "{selection}"</tt>).',
     ),
     (
         "{cursor}",
-        "Marks where the typing cursor should land after paste. "
-        "Useful for templates like <tt>[ ] {cursor}</tt>.",
+        "Where the caret lands after pasting (e.g. <tt>[ ] {cursor}</tt>).",
     ),
     (
         "{ask:Label}",
-        "Pops up a small dialog and asks for a value when you "
-        "paste. Rename <tt>Label</tt> to whatever the prompt "
-        "should say. Use the same Label twice and it'll only "
-        "ask once.",
+        "Prompts for a value when pasted. Reusing the same label asks once.",
     ),
     (
         "{ask:Label|A|B|C}",
-        "Same idea but with a dropdown of choices. "
-        "<tt>{ask:Status|Open|Closed|WIP}</tt> gives you a picker.",
+        "Shows a dropdown of choices (e.g. <tt>{ask:Status|Open|Closed|WIP}</tt>).",
     ),
     (
         "{shell:CMD}",
-        "Runs a shell command and pastes its output. Off by "
-        "default for safety - turn on in Settings if you want it. "
-        "Example: <tt>{shell:date -u}</tt> for UTC time.",
+        "Runs a shell command and pastes stdout. Enable <i>Shell expansion</i> in Settings first.",
     ),
 ]
 # (title, snippet body, note markup)
 _GUIDE_RECIPES = [
     (
-        "Email signature with today's date",
+        "Email signature with date",
         "Best,\n{name}\n{date}",
         "Trigger: <tt>;sig</tt>",
     ),
     (
-        "Support reply that asks for the details",
+        "Reply with prompts",
         "Hi {ask:Customer},\n\n"
         "Thanks for reaching out about {ask:Topic}.\n"
-        "Current status: {ask:Status|New|In progress|Resolved}.\n\n"
+        "Status: {ask:Status|New|In progress|Resolved}.\n\n"
         "Best,\n{name}",
-        "One dialog asks for all three at once.",
+        "Prompts for all fields in one dialog.",
     ),
     (
-        "Meeting one week out",
+        "Meeting next week",
         "Meeting on {date:+7d:%A %d %B}",
-        "Renders e.g. <i>Meeting on Wednesday 03 June</i>.",
+        "Renders the weekday, day, and month one week ahead.",
     ),
     (
-        "Empty checkbox where the cursor lands after",
+        "Checkbox with cursor",
         "[ ] {cursor}",
-        "Paste, then start typing the to-do - the cursor is already in place.",
+        "Leaves the caret right after the box.",
     ),
 ]
 _GUIDE_CASE_TRICK = (
     "<span fgalpha='55%'>"
-    "Triggers match without caring about capital letters, "
-    "but they copy your capitalisation to the output. "
-    "If your trigger is <tt>;name</tt> and the snippet "
-    "is <tt>alex morgan</tt>:"
+    "Triggers match case-insensitively and copy your capitalization. "
+    "For trigger <tt>;name</tt> and body <tt>alex morgan</tt>:"
     "</span>\n\n"
-    "  <tt>;name </tt> -> alex morgan\n"
-    "  <tt>;Name </tt> -> Alex morgan\n"
-    "  <tt>;NAME </tt> -> ALEX MORGAN"
+    "  <tt>;name </tt> → alex morgan\n"
+    "  <tt>;Name </tt> → Alex morgan\n"
+    "  <tt>;NAME </tt> → ALEX MORGAN"
 )
 _GUIDE_LITERAL_TRIGGER = (
     "<span fgalpha='55%'>"
-    "Sometimes you need to write the literal trigger - "
-    "for instance, when telling a colleague which "
-    "shortcut you use. A few ways:"
+    "To type a trigger without expanding it:"
     "</span>\n\n"
-    "  Wrap it in quotes or brackets:  "
-    '<tt>";email"</tt>, <tt>(;email)</tt>, '
-    "<tt>[;email]</tt>\n"
-    "    The trailing character isn't a space/tab/enter, "
-    "so expansion never fires.\n\n"
-    "  Press Esc mid-word: clears the trigger buffer "
-    "so the next space won't expand.\n\n"
-    "  Toggle <i>Snippet triggers</i> off in Settings "
-    "if you'll be typing literal triggers a lot.\n\n"
-    "<span fgalpha='55%'>"
-    "Tip: a trigger that begins with a non-letter "
-    "character (<tt>;</tt>, <tt>:</tt>, <tt>!</tt>, "
-    "<tt>@</tt>, <tt>(</tt>, etc.) practically never "
-    "fires by accident, because real words don't start "
-    "that way."
-    "</span>"
+    '  Wrap it in quotes or brackets: <tt>";email"</tt>, <tt>(;email)</tt>, <tt>[;email]</tt>\n'
+    "  Press Esc before Space to clear the trigger buffer\n"
+    "  Or toggle <i>Snippet triggers</i> off in Settings"
 )
 # (button label, token inserted, tooltip, offset and length of the part of
 # the token left selected so typing replaces it; 0, 0 selects nothing)
 _PLACEHOLDER_CHIPS = [
     ("{date}", "{date}", "Current date (YYYY-MM-DD)", 0, 0),
     ("{time}", "{time}", "Current time (HH:MM)", 0, 0),
-    ("{datetime}", "{datetime}", "Date + time together", 0, 0),
-    ("{weekday}", "{weekday}", "Name of the day - follows your system language", 0, 0),
+    ("{datetime}", "{datetime}", "Current date and time", 0, 0),
+    ("{weekday}", "{weekday}", "Weekday name", 0, 0),
     (
         "{date:FORMAT}",
         "{date:%A %d %B}",
-        "Custom date format. Codes: %A=weekday, %d=day, %B=month name, %V=week number, %Y=year. Edit the highlighted part to change.",
+        "Custom date format (%A weekday, %d day, %B month, %V week, %Y year)",
         6,
         8,
     ),
     (
         "{date:+7d}",
         "{date:+7d}",
-        "Date math: shift by days (d) / weeks (w) / months (m≈30d) / y. Edit the number to change. Combine with format like {date:+7d:%A}.",
+        "Date offset: d/w/m/y (combine with format like {date:+7d:%A})",
         6,
         3,
     ),
-    ("{name}", "{name}", "Your full name (from your user account)", 0, 0),
+    ("{name}", "{name}", "Your full name", 0, 0),
     ("{clipboard}", "{clipboard}", "Current clipboard contents", 0, 0),
     (
         "{selection}",
         "{selection}",
-        "Whatever you currently have highlighted on screen (PRIMARY selection). Lets you wrap or transform selected text - e.g. 'Quote: {selection}'.",
+        "Currently highlighted text (PRIMARY selection)",
         0,
         0,
     ),
-    ("{cursor}", "{cursor}", "Where the caret lands after paste", 0, 0),
+    ("{cursor}", "{cursor}", "Caret position after paste", 0, 0),
     (
         "{ask:Label}",
         "{ask:Label}",
-        "Prompt for a value at paste time. Multiple {ask:} fields show in one dialog. Rename 'Label' to what you want the prompt to say.",
+        "Prompt for a value when pasted",
         5,
         5,
     ),
     (
         "{ask:Label|Opt}",
         "{ask:Status|Open|Closed|WIP}",
-        "Dropdown variant: pipe-separated options after the label give a chooser instead of free text. Edit the label and options to match your case.",
+        "Dropdown prompt with pipe-separated options",
         5,
         6,
     ),
     (
         "{var:NAME}",
         "{var:email}",
-        "Pull in a shared variable you defined once in Settings > Snippet variables. Use the same {var:email} or {var:signature} across many snippets - change it once, all snippets pick up the new value.",
+        "Variable from Settings → Clipboard & Snippets → Snippet variables",
         5,
         5,
     ),
     (
         "{shell:CMD}",
         "{shell:date -u}",
-        "Run a shell command and paste its output. Requires 'Shell expansion' enabled in Settings - disabled by default for safety.",
+        "Run a shell command (requires Shell expansion in Settings)",
         7,
         8,
     ),
@@ -2526,21 +2485,21 @@ def _build_snippet_guide() -> Gtk.Box:
         margin_end=22,
     )
     title = Gtk.Label(xalign=0)
-    title.set_markup("<span size='xx-large' weight='bold'>Snippets, in plain words</span>")
+    title.set_markup("<span size='xx-large' weight='bold'>Snippet guide</span>")
     page.append(title)
     page.append(_guide_paragraph(_GUIDE_INTRO))
     page.append(_guide_separator())
 
-    page.append(_guide_heading("Three ways to use one"))
+    page.append(_guide_heading("Ways to use snippets"))
     for number, heading, body in _GUIDE_WAYS_TO_USE:
         page.append(_guide_way_to_use(number, heading, body))
     page.append(_guide_separator())
 
-    page.append(_guide_heading("Placeholders you can use"))
+    page.append(_guide_heading("Placeholders"))
     page.append(_guide_placeholder_table())
     page.append(_guide_separator())
 
-    page.append(_guide_heading("A few real-world recipes"))
+    page.append(_guide_heading("Examples"))
     for recipe_title, snippet_body, note in _GUIDE_RECIPES:
         recipe_heading = Gtk.Label(xalign=0)
         recipe_heading.set_markup(f"<b>{GLib.markup_escape_text(recipe_title)}</b>")
@@ -2548,11 +2507,11 @@ def _build_snippet_guide() -> Gtk.Box:
         page.append(_guide_recipe(snippet_body, note))
     page.append(_guide_separator())
 
-    page.append(_guide_heading("One small case-trick"))
+    page.append(_guide_heading("Case matching"))
     page.append(_guide_paragraph(_GUIDE_CASE_TRICK))
     page.append(_guide_separator())
 
-    page.append(_guide_heading("Typing a trigger without expanding it"))
+    page.append(_guide_heading("Escaping a trigger"))
     page.append(_guide_paragraph(_GUIDE_LITERAL_TRIGGER))
     return page
 
@@ -2975,7 +2934,7 @@ class _PickerDialog:
             entries = list(_history)
         if not entries:
             self.recent_listbox.append(
-                self._empty_row("History is empty", "Copy something and it shows up here.")
+                self._empty_row("History is empty", "Copied text and images appear here.")
             )
         else:
             for entry in entries:
@@ -2989,9 +2948,7 @@ class _PickerDialog:
             entries = list(_snippets)
         if not entries:
             self.snippets_listbox.append(
-                self._empty_row(
-                    "No snippets yet", "Pin (★) an entry from Recent to save it here permanently."
-                )
+                self._empty_row("No snippets yet", "Pin (★) an entry from Recent to save it here.")
             )
         else:
             for entry in sorted(entries, key=_category_sort_key):
@@ -3137,7 +3094,7 @@ class _PickerDialog:
             ),
             _flat_icon_button(
                 "non-starred-symbolic",
-                "Pin as snippet (also lets you name it)",
+                "Pin as snippet",
                 self._on_pin_clicked,
                 entry,
             ),
@@ -3493,11 +3450,7 @@ class _PickerDialog:
             _complete_from_existing_categories(category_entry)
             content.append(category_entry)
 
-            body_label = _form_label(
-                "<b>Text</b>  <small>(the snippet body - what gets "
-                "pasted when this snippet fires)</small>",
-                margin_top=6,
-            )
+            body_label = _form_label("<b>Text</b>", margin_top=6)
             content.append(body_label)
             body_scroll, body_view = _snippet_body_editor(min_height=140)
             body_label.set_mnemonic_widget(body_view)
@@ -3548,8 +3501,7 @@ class _PickerDialog:
         body = (
             "These triggers are already in use:\n\n"
             + "\n".join(lines)
-            + "\n\nIf you save, the new snippet will take over those "
-            "triggers. The other snippet keeps its other triggers, if any."
+            + "\n\nSaving moves these triggers to the new snippet."
         )
         with self._showing_prompt():
             dlg = Adw.AlertDialog(heading="Trigger already in use", body=body)
@@ -3590,23 +3542,15 @@ class _PickerDialog:
                 )
             content.append(trigger_entry)
 
-            category_label = _form_label(
-                "<b>Category</b>  <small>(optional - keeps the picker tidy)</small>", margin_top=6
-            )
+            category_label = _form_label("<b>Category</b>  <small>(optional)</small>", margin_top=6)
             content.append(category_label)
             category_entry = Gtk.Entry()
             category_label.set_mnemonic_widget(category_entry)
-            category_entry.set_placeholder_text(
-                "e.g. Email, Code, Personal. Leave blank for General."
-            )
+            category_entry.set_placeholder_text("e.g. Email, Code, Personal")
             _complete_from_existing_categories(category_entry)
             content.append(category_entry)
 
-            body_label = _form_label(
-                "<b>Text</b>  <small>(this is the snippet body - "
-                "type or paste what you want to expand to)</small>",
-                margin_top=6,
-            )
+            body_label = _form_label("<b>Text</b>", margin_top=6)
             content.append(body_label)
             body_scroll, body_view = _snippet_body_editor(min_height=180)
             body_label.set_mnemonic_widget(body_view)
@@ -3614,15 +3558,11 @@ class _PickerDialog:
 
             help_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_top=6)
             help_intro = Gtk.Label(xalign=0)
-            help_intro.set_markup(
-                "<small>Click to insert a placeholder (filled in at paste time):</small>"
-            )
+            help_intro.set_markup("<small>Insert placeholder:</small>")
             help_intro.set_hexpand(True)
             help_row.append(help_intro)
             help_btn = Gtk.Button(label="📖 Snippet guide")
-            help_btn.set_tooltip_text(
-                "Open a friendly walkthrough of snippets, triggers, and placeholders."
-            )
+            help_btn.set_tooltip_text("Open the snippet guide.")
             help_btn.connect("clicked", lambda _b: self._show_snippet_help_dialog(parent=dlg))
             help_row.append(help_btn)
             content.append(help_row)

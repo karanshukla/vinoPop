@@ -981,8 +981,8 @@ def _build_pages(settings):
             dict(
                 title="Offline AI on your device",
                 body="Summarize, rewrite, explain, and translate run locally "
-                f"after a one-time <b>{model.size}</b> download. Download it "
-                "now, or wait until your first AI action.",
+                f"after a one-time <b>{model.size}</b> download. Download now, "
+                "or wait until your first AI action.",
                 draw=_draw_ai,
                 ask_model=True,
             )
@@ -990,8 +990,7 @@ def _build_pages(settings):
     return [
         dict(
             title="Select text for instant actions",
-            body="Highlight text in any app, such as a link, error message, or "
-            "paragraph, to open a floating bar of actions tailored to your selection.",
+            body="Select text in any app to open an action bar tailored to what you highlighted.",
             draw=_draw_how,
         ),
         dict(
@@ -1001,24 +1000,21 @@ def _build_pages(settings):
         ),
         dict(
             title="Install built-in plugins",
-            body="Open the tray menu → <b>Plugins</b> → <b>Available</b> to "
-            "install extras with one click: text transforms, QR codes, "
-            "word count, search shortcuts, and more.",
+            body="Open <b>Plugins → Available</b> from the tray menu to install "
+            "text transforms, QR codes, word count, and search shortcuts.",
             draw=_draw_plugins,
             open_plugins=True,
         ),
         dict(
             title="Create custom actions without code",
-            body="In <b>Plugins → Custom</b>, use the recipe builder to create "
-            "your own action: match selected text, then open a URL, run a "
-            "command, or transform the text.",
+            body="In <b>Plugins → Custom</b>, build your own actions without code: "
+            "open URLs, run commands, or transform text.",
             draw=_draw_recipe,
         ),
         *ai_pages,
         dict(
             title="You're all set",
-            body="Access Settings, Plugins, and your custom actions anytime "
-            "from the tray icon in your panel.",
+            body="Open Settings, Plugins, and custom actions anytime from the tray icon.",
             draw=_draw_done,
         ),
     ]
@@ -1270,10 +1266,10 @@ class OnboardingWindow(Adw.Window):
             pass
         buttons.set_visible(False)
         status.set_label(
-            "Downloading in the background. You will be notified when it is ready."
+            "Downloading in the background. You'll get a notification when it's ready."
             if download
-            else "The model will download the first time you use an AI action. "
-            "You can change this anytime in Settings → Advanced."
+            else "The model will download on your first AI action. "
+            "Change this anytime in Settings → Advanced."
         )
         status.set_visible(True)
         if download and self._on_download_model:

@@ -341,10 +341,7 @@ class PluginManagerDialog:
         btn = Gtk.Button(label="Update")
         btn.set_valign(Gtk.Align.CENTER)
         btn.add_css_class("suggested-action")
-        btn.set_tooltip_text(
-            "Replace your copy with the newer bundled version. "
-            "Local edits to this file will be overwritten."
-        )
+        btn.set_tooltip_text("Update to the bundled version. Overwrites local edits.")
         btn.set_visible(_status(entry) == "outdated")
         btn.connect("clicked", self._on_update_clicked, entry)
         return btn
@@ -405,7 +402,7 @@ class PluginManagerDialog:
         if not files:
             empty = _plain(Adw.ActionRow())
             empty.set_title("No plugins installed yet")
-            empty.set_subtitle("Install one from the Available tab to get started.")
+            empty.set_subtitle("Install one from Available.")
             self._add_row(group, empty)
             return
         manifest_by_file = {e["file"]: e for e in _load_manifest()}
@@ -527,7 +524,7 @@ class PluginManagerDialog:
             "open_url": "Opens a web page",
             "run_command": "Runs a command",
             "notify": "Shows a notification",
-            "copy_transformed": "Transforms text and copies it",
+            "copy_transformed": "Transforms and copies text",
         }
         from plugin_system import plugin_loader
 

@@ -50,7 +50,7 @@ _ACTIONS = [
         insert_text="{text}",
         preview_label='Preview for "hello world":',
         preview_verb="Runs this command in the background:",
-        warning="Commands can change or delete files. Test with something harmless first.",
+        warning="Commands run with your permissions. Test with something harmless first.",
         examples=[
             ("Open in default app", "xdg-open {text}"),
             ("Show notification", "notify-send 'You selected' {text}"),
@@ -154,12 +154,12 @@ _INSERT_TARGET_FALLBACK = "message"
 
 # (label, token, tooltip) for snippet-engine values resolved when the button runs
 _DYNAMIC_VALUES = [
-    ("{date}", "{date}", "Today's date, e.g. 2026-05-27"),
-    ("{time}", "{time}", "Current time, e.g. 14:30"),
+    ("{date}", "{date}", "Today's date (YYYY-MM-DD)"),
+    ("{time}", "{time}", "Current time (HH:MM)"),
     ("{weekday}", "{weekday}", "Name of the day"),
     ("{date:+7d}", "{date:+7d}", "Date math: +7d, -1w, +3m, +2y"),
     ("{name}", "{name}", "Your full name (from your user account)"),
-    ("{clipboard}", "{clipboard}", "Current clipboard contents when the button runs"),
+    ("{clipboard}", "{clipboard}", "Current clipboard contents"),
     ("{selection}", "{selection}", "Currently selected text"),
 ]
 
@@ -171,18 +171,18 @@ _MOCK_NEIGHBOURS = [
 
 # (number, icon, heading, body) of the intro page's how-it-works tiles
 _INTRO_STEPS = [
-    (1, "edit-select-all-symbolic", "Select", "Highlight any text\nin any app."),
+    (1, "edit-select-all-symbolic", "Select", "Highlight text\nin any app."),
     (
         2,
         "input-mouse-symbolic",
         "Click",
-        "The vinoPop popup\nappears. Click your\ncustom button.",
+        "Click your button\nin the popup.",
     ),
     (
         3,
         "starred-symbolic",
         "Done",
-        "Your configured action\nruns: open a URL, run\na command, and more.",
+        "Your action runs\n(URL, command,\nor text transform).",
     ),
 ]
 
@@ -900,9 +900,9 @@ class RecipeWizard:
         rendered = recipe_loader._render(self._state.get("template") or "", _SAMPLE_SELECTION)
         if not rendered.strip():
             hint = (
-                "(example placeholder shown above; type your own or select a chip)"
+                "(example shown above — enter your own template)"
                 if self._sample_showing
-                else "(empty; enter a template above)"
+                else "(enter a template above)"
             )
             self._preview_result.set_text(hint)
         elif self._state["action_type"] == "run_command":

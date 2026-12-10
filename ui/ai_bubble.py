@@ -522,7 +522,7 @@ class ResultBubble:
         if self._replace_btn is not None:
             self._replace_btn.set_sensitive(ready and not self._incomplete)
             self._replace_btn.set_tooltip_text(
-                "The response is incomplete and cannot replace the selection. Use Copy instead."
+                "The response is incomplete and cannot replace the selection. Use Copy."
                 if self._incomplete
                 else None
             )

@@ -343,7 +343,7 @@ _MAX_POPUP_BUTTONS = (4, 40)
 
 _TRIGGER_BLOCKLIST_EDITOR = {
     "title": "Trigger blocklist",
-    "subtitle": "One app or window title per line (case-insensitive substring match).",
+    "subtitle": "One app name or window title per line.",
     "placeholder_text": "KeePassXC\ngnome-terminal\nbank.example.com",
 }
 _SNIPPET_VARIABLES_EDITOR = {
@@ -353,7 +353,7 @@ _SNIPPET_VARIABLES_EDITOR = {
 }
 _POPUP_BLOCKLIST_EDITOR = {
     "title": "Popup blocklist",
-    "subtitle": "One app or window title per line (case-insensitive substring match).",
+    "subtitle": "One app name or window title per line.",
     "placeholder_text": "KeePassXC\n1Password\nBitwarden",
 }
 
@@ -756,7 +756,7 @@ class SettingsDialog:
         group.add(
             self._spin_row(
                 "Hide tray icon after (minutes)",
-                "Reappears when the popup opens. 0 keeps it visible.",
+                "Shows again when the popup opens. Set to 0 to keep visible.",
                 "tray_idle_minutes",
                 0,
                 1440,
@@ -821,7 +821,7 @@ class SettingsDialog:
 
         return self._bounded_spin_row(
             "Popup button size",
-            "Size in pixels (16–32).",
+            "Size in pixels.",
             "popup_button_size",
             _POPUP_BUTTON_PX,
             on_size_changed,
@@ -889,7 +889,7 @@ class SettingsDialog:
         # Saving runs on_changed, and main.py has the tray redraw its icon
         return self._combo_row(
             "Tray icon",
-            "Override if your panel doesn't recolor symbolic icons.",
+            "Use Light or Dark if your panel doesn't recolor the icon.",
             [
                 ("color", "Auto (follows panel)"),
                 ("light", "Light mono (dark panels)"),
@@ -901,8 +901,8 @@ class SettingsDialog:
 
     def _max_popup_buttons_row(self) -> Adw.SpinRow:
         return self._bounded_spin_row(
-            "Maximum buttons in the popup",
-            "Extra actions move to a +N button.",
+            "Maximum popup buttons",
+            "Extra actions move to an overflow button.",
             "max_popup_buttons",
             _MAX_POPUP_BUTTONS,
             lambda spin, _p: self._save_key("max_popup_buttons", int(spin.get_value())),
@@ -927,7 +927,7 @@ class SettingsDialog:
         group.add(
             self._hotkey_row(
                 "Popup hotkey",
-                "Shows actions for selected text, or a paste menu if nothing is selected.",
+                "Shows actions for selected text, or a paste menu when empty.",
                 key="hotkey",
                 recorder_name="Popup hotkey",
                 clear_tooltip="Disable the popup hotkey",
@@ -945,8 +945,7 @@ class SettingsDialog:
 
         double_click_row = self._switch_row(
             "Double-click edit menu",
-            "Hold the modifier below and double-click in a text field for "
-            "Paste, Select All, and Backspace.",
+            "Hold the modifier below and double-click a text field for a paste menu.",
             self._settings.get("double_click_popup_enabled", False),
         )
         double_click_row.connect("notify::active", self._on_switch, "double_click_popup_enabled")
@@ -1020,7 +1019,7 @@ class SettingsDialog:
             argv = None
         button = Gtk.Button(label="Install")
         button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text("Install OCR tools (requires administrator password).")
+        button.set_tooltip_text("Install OCR tools (asks for your password).")
         if argv is None:
             button.set_sensitive(False)
             button.set_tooltip_text(_ocr_manual_install_hint(reason))
@@ -1060,7 +1059,7 @@ class SettingsDialog:
                 except Exception:
                     pass
         else:
-            row.set_subtitle(f"Installation didn't complete: {reason or error}. Try again.")
+            row.set_subtitle(f"Install failed: {reason or error}.")
             button.set_label("Install")
             button.set_sensitive(True)
         return False
@@ -1130,7 +1129,7 @@ class SettingsDialog:
 
         triggers_row = self._switch_row(
             "Snippet triggers",
-            "Expand triggers like ;email when followed by Space or Tab.",
+            "Expand triggers like ;email on Space or Tab.",
             self._settings.get("snippet_triggers_enabled", False),
         )
         triggers_row.connect("notify::active", self._on_switch, "snippet_triggers_enabled")
@@ -1141,7 +1140,7 @@ class SettingsDialog:
         trigger_blocklist_row = self._pattern_list_row(
             "trigger_blocklist_patterns",
             "Trigger blocklist",
-            "None — e.g. password managers or terminals",
+            "None — password managers, terminals",
             _TRIGGER_BLOCKLIST_EDITOR,
         )
 
@@ -1161,8 +1160,7 @@ class SettingsDialog:
 
         shell_row = self._switch_row(
             "Shell expansion in snippets",
-            "Allow {shell:CMD} placeholders to run bash commands. "
-            "Only enable for snippets you trust.",
+            "Allow {shell:CMD} in snippets to run bash commands. Only enable for trusted snippets.",
             self._settings.get("snippet_shell_enabled", False),
         )
         shell_row.connect("notify::active", self._on_switch, "snippet_shell_enabled")
@@ -1246,7 +1244,7 @@ class SettingsDialog:
 
         skip_short_row = self._switch_row(
             "Ignore short selections",
-            "Applies to auto-popup only, not the hotkey.",
+            "Only applies to auto-popup, not the hotkey.",
             self._settings.get("min_selection_length_enabled"),
         )
         skip_short_row.connect("notify::active", self._on_switch, "min_selection_length_enabled")
@@ -1267,7 +1265,7 @@ class SettingsDialog:
             self._pattern_list_row(
                 "blocklist_patterns",
                 "Blocked apps and sites",
-                "None — e.g. password managers or banking sites",
+                "None — password managers, banking sites",
                 _POPUP_BLOCKLIST_EDITOR,
             )
         )
@@ -1280,7 +1278,7 @@ class SettingsDialog:
 
         debounce_row = self._seconds_spin_row(
             "Delay before popup appears",
-            "Prevents flicker while dragging.",
+            "Wait after selection changes.",
             "selection_debounce_ms",
             0.0,
             2.0,
@@ -1288,7 +1286,7 @@ class SettingsDialog:
         )
         initial_row = self._seconds_spin_row(
             "Auto-hide before mouse arrives",
-            "Hide if the pointer never reaches the popup.",
+            "Time before hiding if unused.",
             "auto_hide_initial_ms",
             0.5,
             30.0,
@@ -1359,24 +1357,16 @@ class SettingsDialog:
     def _build_ai_group(self) -> Adw.PreferencesGroup:
         group = Adw.PreferencesGroup()
         group.set_title("Offline AI")
-        try:
-            from vino_ai import models
-
-            model = models.llm_model()
-            size = f"{model.label} ({model.size})"
-        except Exception:
-            size = "about 4 GB"
         prefetch_row = self._switch_row(
             "Pre-download AI model",
-            f"Download {size} at startup instead of on your first AI action.",
+            "Download the AI model at startup instead of on your first AI action.",
             self._settings.get("ai_prefetch_model", False),
         )
         prefetch_row.connect("notify::active", self._on_prefetch_switch)
         group.add(prefetch_row)
         describe_row = self._switch_row(
             "Describe images after OCR",
-            "Offer an AI description for OCR captures, or run automatically if "
-            "no text is found (~10 s).",
+            "Offer an AI description for OCR captures, or run automatically when no text is found.",
             self._settings.get("ocr_describe_images", False),
         )
         describe_row.connect(
@@ -1438,7 +1428,6 @@ class SettingsDialog:
             try:
                 from vino_ai import models
 
-                items = models.on_disk()
                 if models.downloading():
                     alert = Adw.AlertDialog.new(
                         "Model download in progress",
@@ -1448,12 +1437,8 @@ class SettingsDialog:
                     alert.present(self._window)
                     return
             except Exception:
-                items = []
-            total = sum(i.size for i in items)
-            body = (
-                f"Removes {_gb(total)} of AI models and cache. "
-                "They'll download again next time you use an AI action."
-            )
+                pass
+            body = "Removes downloaded AI models and cache. They will download again on your next AI action."
             if prefetch_row.get_active():
                 body += "\n\nBackground download will be turned off."
             confirm = Adw.AlertDialog.new("Delete AI models?", body)
@@ -1541,7 +1526,7 @@ class SettingsDialog:
                 tag, upgrade = state["tag"], update.upgrade_command()
                 if not isinstance(tag, str) or upgrade is None:
                     return
-                _busy(f"Installing {tag}. This may take a few minutes…")
+                _busy(f"Installing {tag}…")
 
                 def _install() -> None:
                     try:
@@ -1572,7 +1557,7 @@ class SettingsDialog:
 
         poll_row = self._switch_row(
             "Trigger hotkey on first press",
-            "Workaround if the hotkey needs 2–3 presses to open (common on Cinnamon).",
+            "Use polling if the hotkey takes multiple presses to open (such as on Cinnamon).",
             self._settings.get("hotkey_use_polling", False),
         )
         poll_row.connect("notify::active", self._on_switch, "hotkey_use_polling")
@@ -1582,10 +1567,7 @@ class SettingsDialog:
         # (docs/how-it-works.md, "Why the defaults are what they are")
         reset_row = _plain(Adw.ActionRow())
         reset_row.set_title("Reset settings to defaults")
-        reset_row.set_subtitle(
-            "Restore preferences to defaults. Snippets, clipboard history, "
-            "plugins, and custom actions are kept."
-        )
+        reset_row.set_subtitle("Keeps snippets, clipboard history, plugins, and custom actions.")
         reset_btn = Gtk.Button(label="Reset…")
         reset_btn.set_valign(Gtk.Align.CENTER)
         reset_btn.add_css_class("destructive-action")
@@ -1752,7 +1734,7 @@ class SettingsDialog:
 
         restart = _button_row(
             "Restart vinoPop",
-            "Try this first if the popup, hotkeys, or tray icon stop responding.",
+            "Restart if the popup, hotkeys, or tray icon stop responding.",
             "Restart",
             lambda *_: self._on_restart() if self._on_restart else None,
         )
@@ -1768,7 +1750,7 @@ class SettingsDialog:
 
         _button_row(
             "Run onboarding tour",
-            "Replay the welcome tour.",
+            "",
             "Open",
             _setup,
         )
@@ -1826,7 +1808,7 @@ class SettingsDialog:
 
         term_row = self._switch_row(
             "Keep terminal open after running",
-            "Leave the terminal open after a command finishes to read its output.",
+            "Keep the window open after a command finishes.",
             self._settings.get("terminal_keep_open", True),
         )
         term_row.connect("notify::active", self._on_switch, "terminal_keep_open")

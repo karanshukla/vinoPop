@@ -171,8 +171,7 @@ def _acquire_single_instance_lock() -> None:
             sys.exit(0)
         message = (
             f"vinoPop is already running (PID {_lock_holder_pid()}). "
-            "Open the tray icon to use it. To force-restart, kill the "
-            "existing process first: pkill -x vinopop"
+            "Use the tray icon, or stop it with: pkill -x vinopop"
         )
         print(f"[vinopop] {message}", file=sys.stderr)
         from core import actions
@@ -722,7 +721,7 @@ class App:
         text = _read_selection("clipboard")
         if not text:
             _notify(
-                "Clipboard picker unavailable", "Install the Clipboard plugin to get the picker."
+                "Clipboard picker unavailable", "Enable the Clipboard plugin to use the picker."
             )
             return
         x, y = _pointer_or_origin()
@@ -876,9 +875,7 @@ class App:
         about = Adw.AboutDialog()
         about.set_application_name("vinoPop")
         about.set_version(__version__)
-        about.set_comments(
-            f"A PopClip-inspired floating action popup for Linux ({get_backend().name})."
-        )
+        about.set_comments(f"Context-aware actions for selected text ({get_backend().name}).")
         about.set_license_type(Gtk.License.MIT_X11)
         about.set_application_icon("vinopop")
         project_url = (
@@ -927,7 +924,7 @@ class App:
 
                 actions.notify(
                     "vinoPop is running",
-                    "Select text anywhere to see actions. Tray icon has settings & plugins.",
+                    "Select text anywhere to see actions. Use the tray icon for Settings and Plugins.",
                     timeout_ms=8000,
                 )
             return GLib.SOURCE_REMOVE
@@ -984,27 +981,24 @@ def _install_signal_handlers(app: App) -> None:
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="vinopop",
-        description="PopClip-inspired floating action popup for Linux (X11 + KDE Wayland).",
+        description="Floating action bar for selected text.",
     )
     p.add_argument("--version", action="version", version=f"vinopop {__version__}")
-    p.add_argument(
-        "--no-tray", action="store_true", help="Run without the tray icon (selection + hotkey only)"
-    )
+    p.add_argument("--no-tray", action="store_true", help="Run without the system tray icon")
     p.add_argument("--debug", action="store_true", help="Verbose logging")
     p.add_argument(
-        "--reset-first-run", action="store_true", help="Force the welcome flow on next launch"
+        "--reset-first-run", action="store_true", help="Show the welcome tour again on launch"
     )
     p.add_argument(
         "--doctor",
         action="store_true",
-        help="Check what offline AI needs (OpenVINO, devices, ovfetch, models) and exit",
+        help="Check offline AI, device, and desktop setup, then exit",
     )
-    p.add_argument("--json", action="store_true", help="With --doctor: machine-readable output")
+    p.add_argument("--json", action="store_true", help="Output --doctor results as JSON")
     p.add_argument(
         "--trigger",
         choices=("popup", "ocr", "clipboard"),
-        help="Run that hotkey's action in the running vinoPop and exit, for a shortcut "
-        "set in your desktop's settings",
+        help="Trigger an action in the running vinoPop instance and exit",
     )
     return p.parse_args(argv)
 

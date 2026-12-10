@@ -10,8 +10,8 @@ from . import available
 
 log = logging.getLogger("vinopop")
 
-TRUNCATED_INPUT = "Only the first part of the selection was used: it's too long for the model."
-HIT_MAX_TOKENS = "The answer stopped at its length limit and may be cut short."
+TRUNCATED_INPUT = "Selection was too long; only the beginning was used."
+HIT_MAX_TOKENS = "Reached length limit; answer may be incomplete."
 
 
 class Sink(Protocol):

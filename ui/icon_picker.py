@@ -140,7 +140,7 @@ class IconPicker:
         header.pack_start(cancel)
 
         self._search = Gtk.SearchEntry()
-        self._search.set_placeholder_text("Search icons (for example, folder or mail)")
+        self._search.set_placeholder_text("Search icons…")
         self._search.update_property([Gtk.AccessibleProperty.LABEL], ["Search icons"])
         self._search.set_hexpand(True)
         self._search.set_max_width_chars(40)
@@ -150,9 +150,7 @@ class IconPicker:
 
         self._symbolic_toggle = Gtk.CheckButton(label="Symbolic only")
         self._symbolic_toggle.set_active(True)
-        self._symbolic_toggle.set_tooltip_text(
-            "Show only monochrome icons that adapt to your theme."
-        )
+        self._symbolic_toggle.set_tooltip_text("Show monochrome theme icons only.")
         self._symbolic_toggle.connect("toggled", self._on_symbolic_toggle)
         header.pack_end(self._symbolic_toggle)
         return header
@@ -210,25 +208,18 @@ class IconPicker:
         if not self._filtered and query:
             esc_query = GLib.markup_escape_text(query)
             symbolic_hint = (
-                " <b>Tip:</b> if you added a colored brand icon, "
-                "uncheck <i>Symbolic only</i> above to see it."
-                if symbolic_only
-                else ""
+                " Uncheck <i>Symbolic only</i> to see colored icons." if symbolic_only else ""
             )
             self._count_label.set_markup(
-                f"<i>No icons match “{esc_query}”. Standard icon themes do not include "
-                f"brand-specific icons (such as Wikipedia or GitHub).</i>\n"
-                f"<small>Add custom <tt>.svg</tt> or <tt>.png</tt> files to "
-                f'<a href="{_USER_ICONS_LINK}">'
-                f"~/.config/vinopop/icons/</a>.{symbolic_hint} "
-                f"Or choose a generic icon:</small>"
+                f"<i>No icons match “{esc_query}”.</i>\n"
+                f"<small>Add custom <tt>.svg</tt> or <tt>.png</tt> files in "
+                f'<a href="{_USER_ICONS_LINK}">~/.config/vinopop/icons/</a>.{symbolic_hint} '
+                f"Or pick a generic icon:</small>"
             )
             self._filtered = _suggestions(_icon_theme())
         else:
             self._count_label.set_markup(
-                f"{len(self._filtered)} matching icons "
-                f"({len(self._all_icons)} total in theme) · "
-                f'<a href="{_USER_ICONS_LINK}">Add custom icons</a>'
+                f'{len(self._filtered)} icons · <a href="{_USER_ICONS_LINK}">Add custom icons</a>'
             )
 
         self._render_next_page()

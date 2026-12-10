@@ -273,8 +273,7 @@ class Tray:
 
         actions.notify(
             "No tray icon",
-            "This desktop does not provide a system tray, so vinoPop opened Settings "
-            "instead. On GNOME, install the AppIndicator extension to add tray support.",
+            "No system tray found; opened Settings instead. On GNOME, install the AppIndicator extension for tray support.",
             timeout_ms=None,
             transient=False,
         )

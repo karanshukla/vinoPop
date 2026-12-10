@@ -451,7 +451,7 @@ def run_ocr_to_clipboard() -> None:
             return
         _stage_text(text)
         preview = text.replace("\n", " ")[:_PREVIEW_CHARS]
-        body = f"{len(text)} chars on clipboard - “{preview}”"
+        body = f"“{preview}”"
         if describe:
             _offer_describe("OCR captured", body, image, text)
             kept = True
