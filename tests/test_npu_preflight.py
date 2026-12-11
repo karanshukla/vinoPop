@@ -239,6 +239,28 @@ def test_doctor_npu_enumerated_still_checks_the_compiler(monkeypatch, tmp_path):
     assert rows["NPU compiler"].status == doctor.WARN
 
 
+def test_compiler_version_is_the_one_the_driver_loads(tmp_path):
+    assert (
+        npu_preflight.compiler_version(make_tree(tmp_path), NO_ENV) == "2026.3.0-20965-abcdef01234"
+    )
+    assert (
+        npu_preflight.compiler_version(make_tree(tmp_path / "none", compiler=False), NO_ENV) is None
+    )
+
+
+def test_doctor_warns_about_a_compiler_older_than_the_nan_fix(monkeypatch, tmp_path):
+    rows = _npu_rows(monkeypatch, make_tree(tmp_path, driver=DRIVER_1_32), ("CPU", "NPU"))
+    row = rows["NPU compiler version"]
+    assert row.status == doctor.WARN and "2026.0.0" in row.detail and "35222" in row.detail
+    assert row.fix == doctor.NAN_DECODE_FIX
+
+
+def test_doctor_says_nothing_about_a_fixed_compiler(monkeypatch, tmp_path):
+    rows = _npu_rows(monkeypatch, make_tree(tmp_path), ("CPU", "NPU"))
+    assert "NPU compiler version" not in rows
+    assert doctor._compiler_age(None) == [] and doctor._compiler_age("garbage") == []
+
+
 def test_doctor_no_npu_is_one_info_row(monkeypatch, tmp_path):
     rows = _npu_rows(monkeypatch, make_tree(tmp_path, pci=False), ("CPU",))
     assert list(rows) == ["npu"] and rows["npu"].status == doctor.UNKNOWN
@@ -330,6 +352,7 @@ _FAILING_PREFLIGHT_TREES = (
     {"driver": None},
     {"compiler": False},
     {"driver": DRIVER_1_32, "compiler": False},
+    {"driver": DRIVER_1_32},
 )
 
 

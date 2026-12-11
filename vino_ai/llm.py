@@ -48,6 +48,12 @@ _CUT_UNDERSHOOT = 0.97
 _SENTENCE_CUT_MIN_SHARE = 0.8
 _SPACE_CUT_MIN_SHARE = 0.9
 _SKIPPED_BEFORE = "failed before"
+# A device that fills its token budget with tokens that decode to nothing is
+# broken, not terse: on an NPU compiler older than OpenVINO 2026.3, Gemma 4's
+# decode step comes out NaN (openvino#35222), argmax picks the pad token, and
+# the answer is its first word (#165).
+_EMPTY_ANSWER_MIN_TOKENS = 32
+_EMPTY_ANSWER_RATIO = 8
 
 _PROMPTS = {
     "summarize": (
@@ -92,6 +98,7 @@ _state_lock = threading.Lock()  # guards _late and _inflight
 _last_used = 0.0
 _idle_timer: threading.Timer | None = None
 _told_stuck = False
+_told_empty: set[str] = set()  # devices whose empty answer was notified this process
 
 
 def _load_timeout() -> float:
@@ -239,10 +246,10 @@ def _prune_after_load(key: str) -> None:
         log.info("[vino_ai] removed %d stale compile cache entries", len(removed))
 
 
-def _load(on_status: Callable[[str], None]):
+def _load(on_status: Callable[[str], None], excluded: frozenset[str] = frozenset()):
     global _pipe, _pipe_key, _told_stuck
     model = models.llm_model()
-    order = devices.candidates(devices.LLM_ORDER)
+    order = [d for d in devices.candidates(devices.LLM_ORDER) if d not in excluded]
     _adopt_late(model.key, order)
     if _pipe is not None and _pipe_key and _pipe_key[0] == model.key:
         return _pipe
@@ -645,6 +652,24 @@ class Cancelled(Exception):
     """The caller gave up on the run (bubble closed or superseded)."""
 
 
+class EmptyAnswer(RuntimeError):
+    """The device used the whole token budget, but almost none of it decoded
+    to text."""
+
+
+def _check_visible(answer: str, n_gen: int | None, tok, hit: bool) -> None:
+    """Raise EmptyAnswer when a run that hit its budget shows a fraction of
+    the tokens it generated (pinned by
+    `tests/test_vino_ai.py::test_npu_answer_of_invisible_tokens_reruns_on_the_next_device`,
+    `tests/test_vino_ai.py::test_short_answer_that_ends_on_its_own_is_not_empty`)."""
+    if not hit or n_gen is None or n_gen < _EMPTY_ANSWER_MIN_TOKENS:
+        return
+    shown = _count_tokens(tok, answer) if answer else 0
+    if shown is None or shown * _EMPTY_ANSWER_RATIO >= n_gen:
+        return
+    raise EmptyAnswer(f"{device()} generated {n_gen} tokens, but only {shown} decoded to text")
+
+
 def _streamer(on_token, cancelled):
     """GenAI streamer kwargs for on_token/cancelled, or {} for neither:
     VLMPipeline takes them by name only and rejects streamer=None.
@@ -735,6 +760,7 @@ def _generate(
     hit = n_gen is not None and n_gen >= max_new
     if truncated or hit:
         log.info("[vino_ai] %s: input cut=%s, hit %d new tokens=%s", task, truncated, max_new, hit)
+    _check_visible(answer, n_gen, tok, hit)
     return Answer(answer, truncated_input=truncated, hit_max_new_tokens=hit)
 
 
@@ -826,7 +852,42 @@ def _describe(pipe, image_path, prompt, on_token, cancelled) -> Answer:
     answer = str(result).strip()
     tok = pipe.get_tokenizer()
     n_gen = _num_generated(result, tok, answer)
-    return Answer(answer, hit_max_new_tokens=n_gen is not None and n_gen >= _DESCRIBE_MAX_NEW)
+    hit = n_gen is not None and n_gen >= _DESCRIBE_MAX_NEW
+    _check_visible(answer, n_gen, tok, hit)
+    return Answer(answer, hit_max_new_tokens=hit)
+
+
+def _give_up_on_device(
+    exc: EmptyAnswer, on_status: Callable[[str], None], excluded: frozenset[str]
+) -> str:
+    """Record the device that gave an empty answer, so later runs and starts
+    skip it until its driver, compiler, OpenVINO or model changes, and unload
+    it. Notifies once per device and process, since a forced device is tried
+    again on every run (pinned by
+    `tests/test_vino_ai.py::test_forced_npu_that_answers_empty_is_rerun_every_time_but_notified_once`).
+    Returns the device; re-raises when no other device is left."""
+    dev = device() or "?"
+    model = models.llm_model()
+    failures.record_error(dev, failures.fingerprint(model.key, model.revision), str(exc))
+    _drop_pipe()
+    left = [d for d in devices.candidates(devices.LLM_ORDER) if d not in excluded | {dev}]
+    log.warning("[vino_ai] %s, rerunning on %s", exc, left[0] if left else "nothing")
+    if not left:
+        raise exc
+    msg = f"The {dev} gave an empty answer, so it's rerunning on {left[0]}."
+    on_status(msg + " One moment…")
+    if dev in _told_empty:
+        return dev
+    _told_empty.add(dev)
+    from core.notify import notify
+
+    notify(
+        f"AI is not on the {dev}",
+        f"{msg} Run vinopop --doctor for the fix.",
+        timeout_ms=None,
+        transient=False,
+    )
+    return dev
 
 
 def _with_pipe(
@@ -838,7 +899,9 @@ def _with_pipe(
     """Run `work(pipe, on_token)` under the model lock: load the model,
     reload and retry once if the device was reset before anything streamed
     (another app's fault can reset the NPU, dropping every model compiled on
-    it), and arm the idle unload afterwards, even after a cancel or failure
+    it), rerun on the next device without streaming if the answer came out
+    empty (the bubble keeps what streamed until the final text replaces it),
+    and arm the idle unload afterwards, even after a cancel or failure
     (pinned by `tests/test_vino_ai.py::test_device_lost_reloads_and_retries_once`,
     `tests/test_vino_ai.py::test_device_lost_after_streaming_is_not_retried`,
     `tests/test_vino_ai.py::test_cancelled_run_still_arms_the_idle_unload`,
@@ -857,19 +920,25 @@ def _with_pipe(
         if cancelled is not None and cancelled():
             raise Cancelled()
         try:
-            for attempt in range(2):
-                pipe = _load(status)
+            excluded: frozenset[str] = frozenset()
+            reset_retried = False
+            while True:
+                pipe = _load(status, excluded)
                 try:
-                    result = work(pipe, _sink if on_token else None)
+                    result = work(pipe, _sink if on_token and not excluded else None)
                     break
+                except EmptyAnswer as exc:
+                    pipe = None
+                    excluded |= {_give_up_on_device(exc, status, excluded)}
                 except Exception as exc:
                     if not failures.is_device_lost(exc):
                         raise
                     log.warning("[vino_ai] %s was reset (device lost), reloading", device())
                     pipe = None
                     _drop_pipe()
-                    if streamed or attempt:
+                    if streamed or reset_retried:
                         raise
+                    reset_retried = True
                     status("The NPU was reset, reloading the model…")
         finally:
             _last_used = time.monotonic()

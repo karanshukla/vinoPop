@@ -3,12 +3,15 @@ cost every daemon start a full load timeout.
 
 A record only holds for the fingerprint it was made under: a new NPU
 driver, OpenVINO release or model build may fix the failure, so any
-change there retries the device. Modelled on vinoOpenEffects'
+change there retries the device. The NPU compiler counts as part of the
+driver: Fedora's 1.32 driver loads whichever compiler is on the library
+path, and a newer one fixes Gemma 4's NaN decode (#165). Modelled on vinoOpenEffects'
 npu_failure.rs; the NPU-reset check comes from vinowhisper/failures.py.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -19,7 +22,7 @@ from pathlib import Path
 from core.json_file import write_json
 from core.xdg_paths import STATE_DIR
 
-from . import telemetry
+from . import npu_preflight, telemetry
 
 log = logging.getLogger("vinopop")
 
@@ -54,6 +57,12 @@ def driver_version(lib_dirs: tuple[str, ...] = _LIB_DIRS) -> str | None:
     return None
 
 
+@functools.lru_cache(maxsize=1)
+def compiler_version() -> str | None:
+    """Once per process: it scans a library of 100+ MB."""
+    return npu_preflight.compiler_version()
+
+
 def fingerprint(model_key: str, revision: str) -> dict[str, str | None]:
     try:
         telemetry.prepare()
@@ -64,6 +73,7 @@ def fingerprint(model_key: str, revision: str) -> dict[str, str | None]:
         runtime = None
     return {
         "driver": driver_version(),
+        "compiler": compiler_version(),
         "openvino": runtime,
         "model": model_key,
         "revision": revision,
