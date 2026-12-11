@@ -141,6 +141,7 @@ def _llm_state(monkeypatch, tmp_path):
     monkeypatch.setattr(llm.devices, "forced", lambda: None)
     monkeypatch.setattr(llm.npu_canary, "stuck", lambda: False)
     monkeypatch.setattr(llm, "_told_stuck", False)
+    monkeypatch.setattr(llm, "_told_empty", set())
     monkeypatch.setattr(llm, "_special_cache", {})
     monkeypatch.setattr(llm.models, "model_dir", lambda _m: tmp_path / "model")
     monkeypatch.setattr(llm, "_ov_version", lambda: "2026.4.1")
@@ -179,7 +180,7 @@ class _FakePipe:
 def fake_pipe(monkeypatch):
     pipe = _FakePipe()
     monkeypatch.setitem(sys.modules, "openvino_genai", types.ModuleType("openvino_genai"))
-    monkeypatch.setattr(llm, "_load", lambda _status: pipe)
+    monkeypatch.setattr(llm, "_load", lambda _status, _excluded=frozenset(): pipe)
     return pipe
 
 
@@ -326,7 +327,7 @@ def fake_vlm(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "openvino_genai", genai)
     monkeypatch.setitem(sys.modules, "openvino", ov)
     pipe = _FakeVLM()
-    monkeypatch.setattr(llm, "_load", lambda _status: pipe)
+    monkeypatch.setattr(llm, "_load", lambda _status, _excluded=frozenset(): pipe)
     path = tmp_path / "capture.png"
     image.new("RGB", (30, 20), "white").save(path)
     return pipe, str(path)
@@ -350,7 +351,7 @@ def test_describe_says_when_ocr_found_nothing(fake_vlm):
 
 def test_describe_needs_a_multimodal_model(fake_vlm, monkeypatch):
     _pipe, path = fake_vlm
-    monkeypatch.setattr(llm, "_load", lambda _status: _FakePipe())
+    monkeypatch.setattr(llm, "_load", lambda _status, _excluded=frozenset(): _FakePipe())
     with pytest.raises(RuntimeError, match="can't look at images"):
         llm.describe(path)
 
@@ -607,7 +608,7 @@ class _LostPipe(_FakePipe):
 def test_device_lost_reloads_and_retries_once(monkeypatch):
     pipes = [_LostPipe(), _FakePipe()]
     monkeypatch.setitem(sys.modules, "openvino_genai", types.ModuleType("openvino_genai"))
-    monkeypatch.setattr(llm, "_load", lambda _status: pipes.pop(0))
+    monkeypatch.setattr(llm, "_load", lambda _status, _excluded=frozenset(): pipes.pop(0))
     status = []
     assert llm.run("summarize", "hello", on_status=status.append).text == "Hola mundo"
     assert any("reset" in m for m in status)
@@ -616,7 +617,7 @@ def test_device_lost_reloads_and_retries_once(monkeypatch):
 def test_device_lost_after_streaming_is_not_retried(monkeypatch):
     pipes = [_LostPipe(fail_after_stream=True), _FakePipe()]
     monkeypatch.setitem(sys.modules, "openvino_genai", types.ModuleType("openvino_genai"))
-    monkeypatch.setattr(llm, "_load", lambda _status: pipes.pop(0))
+    monkeypatch.setattr(llm, "_load", lambda _status, _excluded=frozenset(): pipes.pop(0))
     with pytest.raises(RuntimeError, match="DEVICE_LOST"):
         llm.run("summarize", "hello", on_token=lambda _c: None)
     assert len(pipes) == 1
@@ -812,8 +813,9 @@ class _Result:
 
 def test_answer_at_the_token_cap_is_flagged_and_warned(monkeypatch, fake_pipe):
     fake_pipe.get_tokenizer = lambda: _CharTokenizer()
+    half = "half a rewrite " * 30
     fake_pipe.generate = lambda prompt, *, generation_config, streamer=None: _Result(
-        "half a rewrite", generation_config.max_new_tokens
+        half, generation_config.max_new_tokens
     )
     out = llm.run("rewrite", "word " * 200)
     assert out.hit_max_new_tokens and not out.truncated_input and out.incomplete
@@ -821,7 +823,7 @@ def test_answer_at_the_token_cap_is_flagged_and_warned(monkeypatch, fake_pipe):
     monkeypatch.setattr(ai_worker, "available", lambda: (True, ""))
     sink = _Sink()
     ai_worker.run_into(sink, "rewrite", "word " * 200)
-    assert sink.done == ("half a rewrite", None)
+    assert sink.done == (half.strip(), None)
     assert sink.warning == ai_worker.HIT_MAX_TOKENS
 
 
@@ -995,7 +997,7 @@ def long_pipe(monkeypatch):
     genai.StreamingStatus = _Status  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "openvino_genai", genai)
     pipe = _LongPipe()
-    monkeypatch.setattr(llm, "_load", lambda _status: pipe)
+    monkeypatch.setattr(llm, "_load", lambda _status, _excluded=frozenset(): pipe)
     return pipe
 
 
@@ -1018,7 +1020,9 @@ def test_cancelled_run_still_arms_the_idle_unload(long_pipe, monkeypatch):
 
 def test_failed_run_still_arms_the_idle_unload(monkeypatch):
     monkeypatch.setitem(sys.modules, "openvino_genai", types.ModuleType("openvino_genai"))
-    monkeypatch.setattr(llm, "_load", lambda _status: _LostPipe(fail_after_stream=True))
+    monkeypatch.setattr(
+        llm, "_load", lambda _status, _excluded=frozenset(): _LostPipe(fail_after_stream=True)
+    )
     armed = []
     monkeypatch.setattr(llm, "_schedule_unload", lambda: armed.append(1))
     with pytest.raises(RuntimeError):
@@ -1034,7 +1038,9 @@ def test_cancel_works_without_a_token_callback(long_pipe):
 
 
 def test_queued_run_cancelled_before_it_starts_never_loads(monkeypatch):
-    monkeypatch.setattr(llm, "_load", lambda _status: pytest.fail("loaded a cancelled run"))
+    monkeypatch.setattr(
+        llm, "_load", lambda _status, _excluded=frozenset(): pytest.fail("loaded a cancelled run")
+    )
     with pytest.raises(llm.Cancelled):
         llm.run("rewrite", "text", cancelled=lambda: True)
     assert not llm._lock.locked()
@@ -1133,3 +1139,81 @@ def test_delete_models_refuses_during_a_run_or_a_compile(models_on_disk, monkeyp
         llm.delete_models()
     assert models_on_disk.is_dir()
     assert not llm._lock.locked()
+
+
+class _DevicePipe(_FakePipe):
+    """Answers `text`, reporting `generated` tokens (None: the whole budget)."""
+
+    def __init__(self, text, generated=None):
+        super().__init__()
+        self.text, self.generated = text, generated
+
+    def get_tokenizer(self):
+        return _CharTokenizer()
+
+    def generate(self, prompt, *, generation_config, streamer=None):
+        if streamer:
+            streamer(self.text)
+        n = self.generated if self.generated is not None else generation_config.max_new_tokens
+        return _Result(self.text, n)
+
+
+def _answers(loader, by_device):
+    """Load real pipelines whose answers come from `by_device`; returns the
+    devices loaded, in order, and collects notifications in `.notes`."""
+    tried, notes = [], []
+
+    def make(dev):
+        tried.append(dev)
+        return by_device[dev]
+
+    _genai(loader, make)
+    loader.setattr(subprocess, "run", lambda cmd, **kw: notes.append(cmd))
+    return tried, notes
+
+
+def test_npu_answer_of_invisible_tokens_reruns_on_the_next_device(loader):
+    tried, notes = _answers(
+        loader, {"NPU": _DevicePipe("The"), "GPU": _DevicePipe("A CPU runs programs.", 20)}
+    )
+    tokens, seen = [], []
+    out = llm.run("explain", "what is a CPU", on_token=tokens.append, on_status=seen.append)
+    assert out.text == "A CPU runs programs." and not out.incomplete
+    assert tried == ["NPU", "GPU"] and llm.device() == "GPU"
+    assert tokens == ["The"], "the rerun must not stream after the NPU's word"
+    assert any("rerunning on GPU" in m for m in seen)
+    assert notes and "--doctor" in notes[-1][-1]
+    model = models.llm_model()
+    record = llm.failures.blocking("NPU", llm.failures.fingerprint(model.key, model.revision))
+    assert record and "decoded to text" in record["error"]
+
+    llm._drop_pipe()
+    tried.clear()
+    llm.run("explain", "what is a CPU")
+    assert tried == ["GPU"]
+
+
+def test_short_answer_that_ends_on_its_own_is_not_empty(loader):
+    tried, _ = _answers(loader, {"NPU": _DevicePipe("Yes.", 3)})
+    assert llm.run("explain", "is a CPU a chip").text == "Yes."
+    assert tried == ["NPU"]
+    assert llm.failures.all_records() == {}
+
+
+def test_empty_answer_on_the_last_device_is_an_error(loader):
+    loader.setattr(llm.devices, "candidates", lambda order: ["CPU"])
+    _answers(loader, {"CPU": _DevicePipe("The")})
+    with pytest.raises(llm.EmptyAnswer):
+        llm.run("explain", "what is a CPU")
+
+
+def test_forced_npu_that_answers_empty_is_rerun_every_time_but_notified_once(loader):
+    loader.setattr(llm.devices, "forced", lambda: "NPU")
+    tried, notes = _answers(
+        loader, {"NPU": _DevicePipe("The"), "GPU": _DevicePipe("A CPU runs programs.", 20)}
+    )
+    for _ in range(2):
+        llm._drop_pipe()
+        assert llm.run("explain", "what is a CPU").text == "A CPU runs programs."
+    assert tried == ["NPU", "GPU", "NPU", "GPU"]
+    assert len(notes) == 1

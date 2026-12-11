@@ -289,6 +289,34 @@ def _level_zero_notes(root: Path, env: Mapping[str, str] | None, family: str) ->
     return notes
 
 
+def _loadable_compiler(
+    driver: Path, root: Path, env: Mapping[str, str] | None
+) -> tuple[list[Path], str] | None:
+    """The compiler libraries `driver` would load from the library path, and
+    the OpenVINO build they carry, or None when no route is complete."""
+    for libs in compiler_routes(driver):
+        present = [path for lib in libs if (path := find_library(lib, root, env)) is not None]
+        if len(present) == len(libs):
+            version = next(
+                (v for path in present if (v := _marker(path, _OPENVINO_MARK))),
+                "unknown version",
+            )
+            return present, version
+    return None
+
+
+def compiler_version(root: Path = ROOT, env: Mapping[str, str] | None = None) -> str | None:
+    """OpenVINO build of the NPU compiler the driver loads ("2026.1.0-21140"),
+    or None when there is no driver, no compiler or no readable version."""
+    soname = find_library(f"{LEVEL_ZERO_STEM}.1", root, env)
+    if soname is None:
+        return None
+    found = _loadable_compiler(soname.resolve(), root, env)
+    if found is None or found[1] == "unknown version":
+        return None
+    return found[1]
+
+
 def _compiler_notes(root: Path = ROOT, env: Mapping[str, str] | None = None) -> list[Note]:
     soname = find_library(f"{LEVEL_ZERO_STEM}.1", root, env)
     if soname is None:
@@ -305,14 +333,10 @@ def _compiler_notes(root: Path = ROOT, env: Mapping[str, str] | None = None) -> 
             )
         ]
 
-    for libs in routes:
-        present = [path for lib in libs if (path := find_library(lib, root, env)) is not None]
-        if len(present) == len(libs):
-            version = next(
-                (v for path in present if (v := _marker(path, _OPENVINO_MARK))),
-                "unknown version",
-            )
-            return [Note(True, "NPU compiler", f"{present[-1]} (OpenVINO {version})")]
+    found = _loadable_compiler(driver, root, env)
+    if found is not None:
+        present, version = found
+        return [Note(True, "NPU compiler", f"{present[-1]} (OpenVINO {version})")]
 
     wanted = ", or ".join(" + ".join(libs) for libs in routes)
     return [

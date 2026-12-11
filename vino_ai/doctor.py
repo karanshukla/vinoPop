@@ -22,6 +22,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.version_numbers import leading_numbers
+
 from . import npu_preflight
 
 OK, WARN, FAIL, UNKNOWN = "ok", "warn", "FAIL", "??"
@@ -224,7 +226,42 @@ def _npu(root: Path = npu_preflight.ROOT, env: dict[str, str] | None = None) -> 
         results = [
             Result(WARN, "npu", "not enumerated by OpenVINO; the LLM will use the GPU or CPU", fix)
         ]
-    return results + [Result(_NOTE_STATUS[n.ok], n.label, n.detail, n.fix) for n in notes]
+    rows = results + [Result(_NOTE_STATUS[n.ok], n.label, n.detail, n.fix) for n in notes]
+    if has_npu:
+        rows += _compiler_age(npu_preflight.compiler_version(root, env))
+    return rows
+
+
+# openvino#35222: Gemma 4's single-token decode step comes out all NaN on the
+# NPU, so the answer stops after its first word. Fixed in OpenVINO 2026.3.
+NAN_DECODE_FIXED_IN = (2026, 3)
+NAN_DECODE_FIX = (
+    "update the NPU driver and compiler together to linux-npu-driver 1.38.0 or newer "
+    "(its compiler is OpenVINO 2026.3.1): `ovfetch npu install --full --driver 1.38.0`, "
+    "then start vinoPop with LD_LIBRARY_PATH=~/.local/lib/ovfetch-npu, or install it from "
+    f"{npu_preflight.NPU_RELEASES_URL}. Until then set ai_device to GPU or CPU"
+)
+
+
+def _compiler_age(version: str | None) -> list[Result]:
+    """A warn when the NPU compiler predates the fix for openvino#35222, which
+    every Gemma 4 model hits (#165). Nothing when the version is unknown (pinned by
+    `tests/test_npu_preflight.py::test_doctor_warns_about_a_compiler_older_than_the_nan_fix`,
+    `tests/test_npu_preflight.py::test_doctor_says_nothing_about_a_fixed_compiler`)."""
+    parsed = leading_numbers(version or "")[:2]
+    if len(parsed) < 2 or tuple(parsed) >= NAN_DECODE_FIXED_IN:
+        return []
+    fixed = ".".join(map(str, NAN_DECODE_FIXED_IN))
+    return [
+        Result(
+            WARN,
+            "NPU compiler version",
+            f"OpenVINO {version} is older than {fixed}, which fixed openvino#35222: on the "
+            "NPU, Gemma 4 answers stop after one word. vinoPop reruns such an answer on the "
+            "GPU or CPU",
+            NAN_DECODE_FIX,
+        )
+    ]
 
 
 def _ovfetch() -> list[Result]:
