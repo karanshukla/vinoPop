@@ -236,9 +236,9 @@ def _npu(root: Path = npu_preflight.ROOT, env: dict[str, str] | None = None) -> 
 # NPU, so the answer stops after its first word. Fixed in OpenVINO 2026.3.
 NAN_DECODE_FIXED_IN = (2026, 3)
 NAN_DECODE_FIX = (
-    "update the NPU driver and compiler together to linux-npu-driver 1.38.0 or newer "
-    "(its compiler is OpenVINO 2026.3.1): `ovfetch npu install --full --driver 1.38.0`, "
-    "then start vinoPop with LD_LIBRARY_PATH=~/.local/lib/ovfetch-npu, or install it from "
+    "install linux-npu-driver 1.38.0 or newer, driver and compiler together (its "
+    "compiler is OpenVINO 2026.3.1): `ovfetch npu install --full --driver 1.38.0`, then "
+    "start vinoPop with LD_LIBRARY_PATH=~/.local/lib/ovfetch-npu. Intel's packages are at "
     f"{npu_preflight.NPU_RELEASES_URL}. Until then set ai_device to GPU or CPU"
 )
 
