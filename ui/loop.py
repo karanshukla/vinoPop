@@ -110,7 +110,8 @@ def idle_add(fn: Callable[..., Any], *args: Any) -> int:
     if _GLib is not None:
         return int(_GLib.idle_add(fn, *args))
     init()
-    assert _fallback_loop is not None
+    if _fallback_loop is None:
+        raise RuntimeError("event loop not initialized")
     return _fallback_loop.idle_add(fn, *args)
 
 
@@ -118,7 +119,8 @@ def timeout_add(interval_ms: int, fn: Callable[..., Any], *args: Any) -> int:
     if _GLib is not None:
         return int(_GLib.timeout_add(interval_ms, fn, *args))
     init()
-    assert _fallback_loop is not None
+    if _fallback_loop is None:
+        raise RuntimeError("event loop not initialized")
     return _fallback_loop.timeout_add(interval_ms, fn, *args)
 
 

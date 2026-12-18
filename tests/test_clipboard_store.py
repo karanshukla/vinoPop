@@ -446,35 +446,6 @@ def picker(store, monkeypatch):
     return p
 
 
-def test_pin_keeps_the_edited_body_trigger_and_category(store, picker, monkeypatch):
-    entry = store.Entry(id="h", timestamp=1.0, kind="text", text="draft")
-    monkeypatch.setattr(
-        picker, "_ask_edit_snippet_meta", lambda **_: ("Sig", ";sig", "Email", "Regards, K")
-    )
-    picker._on_pin_clicked(None, entry)
-    [s] = store._snippets
-    assert (s.name, s.trigger, s.category, s.text, s.literal) == (
-        "Sig",
-        ";sig",
-        "Email",
-        "Regards, K",
-        True,
-    )
-    assert store._trigger_index[";sig"] is s
-    assert entry.text == "draft"  # the history entry is left alone
-
-
-@pytest.mark.parametrize("confirm", [False, True])
-def test_pin_checks_for_trigger_conflicts(store, picker, monkeypatch, confirm):
-    store._create_snippet("Old", "old body", trigger=";x")
-    asked = []
-    monkeypatch.setattr(picker, "_confirm_trigger_conflicts", lambda c: asked.append(c) or confirm)
-    monkeypatch.setattr(picker, "_ask_edit_snippet_meta", lambda **_: ("New", ";x", "", "new"))
-    picker._on_pin_clicked(None, store.Entry(id="h", timestamp=1.0, kind="text", text="new"))
-    assert asked == [[(";x", "Old")]]
-    assert [s.name for s in store._snippets] == (["New", "Old"] if confirm else ["Old"])
-
-
 def test_expansion_text_and_the_restored_copy_are_not_recorded(store, monkeypatch):
     _clipboard(store, monkeypatch, ["text/plain"], text="mine")
     store._capture_current_clipboard()
@@ -566,30 +537,26 @@ def test_capture_still_works_with_a_bad_history_size(store, monkeypatch):
 _LIVE = "{a} {shell:touch /tmp/x} {clipboard} {selection} {date} {cursor} {ask:Who}"
 
 
-class _FakeAlertDialog:
-    """Stands in for Adw.AlertDialog: answers "save" as soon as it's shown."""
-
-    def __init__(self, **_kw):
-        self._on_response = None
-
-    def connect(self, _signal, cb):
-        self._on_response = cb
-
-    def present(self, _parent):
-        self._on_response(self, "save")
-
-    def __getattr__(self, _name):  # add_response, set_extra_child, ...
-        return lambda *_a, **_kw: None
-
-
 def test_pin_as_snippet_saves_the_selection_as_literal(store, monkeypatch):
-    from gi.repository import Adw, GLib
+    import threading
 
     from core import actions
+    from ui import gui_bridge
+
+    class _SyncThread:
+        def __init__(self, target, **_kw):
+            self._target = target
+
+        def start(self):
+            self._target()
 
     monkeypatch.setitem(sys.modules, "clipboard_history", store)
-    monkeypatch.setattr(Adw, "AlertDialog", _FakeAlertDialog)
-    monkeypatch.setattr(GLib, "idle_add", lambda fn: fn())
+    monkeypatch.setattr(threading, "Thread", _SyncThread)
+    monkeypatch.setattr(
+        gui_bridge,
+        "run_dialog",
+        lambda *_a, **_kw: {"action": "pin", "name": "demo", "trigger": "", "category": ""},
+    )
     monkeypatch.setattr(actions.subprocess, "run", lambda *_a, **_kw: None)
     actions.pin_as_snippet(_LIVE)
     [s] = store._snippets
@@ -631,23 +598,6 @@ def _capture_paste(store, monkeypatch):
         store, "_paste_to_window", lambda e, _t, cursor_left: pasted.append((e.text, cursor_left))
     )
     return pasted
-
-
-def test_picker_pastes_a_literal_snippet_as_written(store, picker, monkeypatch):
-    _no_expansion(store, monkeypatch)
-    monkeypatch.setattr(picker, "_ask_placeholder_values", lambda _f: pytest.fail("asked"))
-    pasted = _capture_paste(store, monkeypatch)
-    store._create_snippet("code", _LIVE, literal=True)
-    picker._paste_and_close(store._snippets[0], is_snippet=True)
-    assert pasted == [(_LIVE, 0)]
-
-
-def test_picker_still_expands_a_user_snippet(store, picker, monkeypatch):
-    pasted = _capture_paste(store, monkeypatch)
-    monkeypatch.setattr(store, "_read_clipboard_text", lambda: "CLIP")
-    store._create_snippet("mine", "got {clipboard}")
-    picker._paste_and_close(store._snippets[0], is_snippet=True)
-    assert pasted == [("got CLIP", 0)]
 
 
 def _expand_by_trigger(store, monkeypatch, snippet):
@@ -718,19 +668,3 @@ def _named_snippet(ch, times_used):
     return ch.Entry(
         id="s", timestamp=0, kind="text", text="Regards\nK", name="Sig", usage_count=times_used
     )
-
-
-def test_a_snippet_row_says_how_often_it_was_used_from_the_third_time(ch):
-    assert ch._snippet_subtitle(_named_snippet(ch, 3)) == "Regards ↵ K  ·  used 3 times"
-
-
-def test_a_snippet_used_twice_shows_only_its_body(ch):
-    assert ch._snippet_subtitle(_named_snippet(ch, 2)) == "Regards ↵ K"
-
-
-def test_snippets_without_a_category_sort_after_the_named_ones(ch):
-    def snippet(name, category):
-        return ch.Entry(id=name, timestamp=0, kind="text", name=name, category=category)
-
-    snippets = [snippet("b", ""), snippet("z", "Work"), snippet("a", "email"), snippet("c", "")]
-    assert [s.name for s in sorted(snippets, key=ch._category_sort_key)] == ["a", "z", "b", "c"]

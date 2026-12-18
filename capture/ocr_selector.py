@@ -59,12 +59,22 @@ def pick_monitor(_pointer: tuple[int, int, bool] | None):
 
 
 def _capture_argv(tool: str, path: str, monitor=None) -> list[str]:
-    del monitor
-    return {
-        "spectacle": ["spectacle", "-f", "-b", "-n", "-o", path],
-        "grim": ["grim", path],
-        "maim": ["maim", path],
-    }[tool]
+    if monitor is None:
+        return {
+            "spectacle": ["spectacle", "-f", "-b", "-n", "-o", path],
+            "grim": ["grim", path],
+            "maim": ["maim", path],
+        }[tool]
+    g = monitor.get_geometry()
+    if tool == "spectacle":
+        return ["spectacle", "-m", "-b", "-n", "-o", path]
+    if tool == "grim":
+        connector = monitor.get_connector() if hasattr(monitor, "get_connector") else None
+        if connector:
+            return ["grim", "-o", connector, path]
+        return ["grim", "-g", f"{g.x},{g.y} {g.width}x{g.height}", path]
+    s = max(1, int(monitor.get_scale_factor()))
+    return ["maim", "-g", f"{g.width * s}x{g.height * s}+{g.x * s}+{g.y * s}", path]
 
 
 def _grab_with(tool: str, monitor=None) -> str | None:

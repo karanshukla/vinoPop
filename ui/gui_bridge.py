@@ -142,7 +142,8 @@ class PersistentPopupClient:
         return True
 
     def _read_loop(self, proc: subprocess.Popen[str]) -> None:
-        assert proc.stdout is not None
+        if proc.stdout is None:
+            return
         for line in proc.stdout:
             line = line.strip()
             if not line:
@@ -163,7 +164,8 @@ class PersistentPopupClient:
         with self._lock:
             if not self._ensure_started():
                 return False
-            assert self._proc is not None and self._proc.stdin is not None
+            if self._proc is None or self._proc.stdin is None:
+                return False
             try:
                 self._proc.stdin.write(json.dumps(command) + "\n")
                 self._proc.stdin.flush()

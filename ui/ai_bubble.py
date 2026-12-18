@@ -114,7 +114,8 @@ class ResultBubble:
                 pass
 
     def _read_events(self, proc: subprocess.Popen[str]) -> None:
-        assert proc.stdout is not None
+        if proc.stdout is None:
+            return
         for line in proc.stdout:
             line = line.strip()
             if not line:

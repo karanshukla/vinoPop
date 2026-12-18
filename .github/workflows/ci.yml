@@ -61,7 +61,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            python3-gi python3-dbus python3-xlib xvfb \
+            python3-gi python3-dbus python3-xlib xvfb libegl1 \
             at-spi2-core gir1.2-atspi-2.0 python3-pyatspi dbus-daemon
       - run: uv venv --python /usr/bin/python3 --system-site-packages
       - run: uv pip install --group dev PySide6-Essentials
