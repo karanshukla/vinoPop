@@ -7,7 +7,6 @@ import argparse
 import fcntl
 import logging
 import os
-import signal
 import sys
 import threading
 import time
@@ -27,9 +26,6 @@ if __name__ == "__main__":
     if (_action := remote.trigger_arg(sys.argv[1:])) is not None:
         sys.exit(remote.send(_action))
 
-from platform_backend import detect as detect_backend  # noqa: E402
-from platform_backend import is_wayland_session  # noqa: E402
-
 
 def _notify(title: str, body: str) -> None:
     from core import actions
@@ -37,70 +33,10 @@ def _notify(title: str, body: str) -> None:
     actions.notify(title, body, timeout_ms=None)
 
 
-def _load_layer_shell() -> bool:
-    """Load gtk4-layer-shell, then its typelib. Must run before GTK loads
-    libwayland-client: its hooks only work first in symbol lookup."""
-    import ctypes
-
-    try:
-        ctypes.CDLL("libgtk4-layer-shell.so.0", mode=ctypes.RTLD_GLOBAL)
-    except OSError:
-        return False
-    try:
-        import gi
-
-        gi.require_version("Gtk", "4.0")
-        gi.require_version("Gtk4LayerShell", "1.0")
-        from gi.repository import Gtk4LayerShell  # noqa: F401
-    except (ImportError, ValueError):
-        return False
-    return True
-
-
-def _choose_gdk_backend() -> str:
-    """Pick GDK's backend before GTK initialises and return a line for the
-    log. GTK 4 can place a window only through gtk4-layer-shell or as an X11
-    override-redirect window, so anything but KDE with layer-shell runs on
-    XWayland (pinned by
-    `tests/test_core_gdk_backend.py::test_a_preset_gdk_backend_is_left_alone`,
-    `tests/test_core_gdk_backend.py::test_an_x11_session_stays_on_x11`,
-    `tests/test_core_gdk_backend.py::test_a_non_kde_wayland_desktop_runs_on_xwayland`,
-    `tests/test_core_gdk_backend.py::test_kde_without_layer_shell_runs_on_xwayland`,
-    `tests/test_core_gdk_backend.py::test_kde_with_layer_shell_runs_native_wayland`,
-    `tests/test_core_gdk_backend.py::test_without_xwayland_the_backend_is_not_forced`)."""
-    if os.environ.get("GDK_BACKEND"):
-        return f"GDK_BACKEND={os.environ['GDK_BACKEND']} (preset, left alone)"
-    if not is_wayland_session():
-        return "X11 session - GDK on X11"
-    if detect_backend() == "x11":
-        if (os.environ.get("VINOPOP_BACKEND") or "").strip().lower() == "x11":
-            reason = "VINOPOP_BACKEND=x11"
-        else:
-            desktop = os.environ.get("XDG_CURRENT_DESKTOP") or "this desktop"
-            reason = f"{desktop} is not KDE Plasma"
-    elif not _load_layer_shell():
-        reason = "Gtk4LayerShell (gtk4-layer-shell) is not installed"
-    else:
-        return "Wayland session - native Wayland with gtk4-layer-shell"
-    if not os.environ.get("DISPLAY"):
-        return f"Wayland session, {reason}, and no XWayland DISPLAY - popup placement unavailable"
-    os.environ["GDK_BACKEND"] = "x11"
-    return f"Wayland session, {reason} - running on XWayland (GDK_BACKEND=x11)"
-
-
-_GDK_BACKEND_CHOICE = _choose_gdk_backend()
-
-import gi  # noqa: E402
-
-gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
-
-from core import vino_family  # noqa: E402
-from core.classifier import classify  # noqa: E402
-from core.settings import get_settings  # noqa: E402
-from core.version import __version__  # noqa: E402
-from core.xdg_paths import (  # noqa: E402
+from core.classifier import classify
+from core.settings import get_settings
+from core.version import __version__
+from core.xdg_paths import (
     CACHE_DIR,
     CONFIG_DIR,
     LOG_FILE,
@@ -108,18 +44,16 @@ from core.xdg_paths import (  # noqa: E402
     make_private,
     private_dir,
 )
-from platform_backend import get_backend  # noqa: E402
+from platform_backend import get_backend
 
 # No XInitThreads: with it the hotkey threads fail to grab keys, silently
 # (docs/how-it-works.md#threads-and-x11).
-from plugin_system import plugin_loader  # noqa: E402
-from triggers.editable_detect import focused_selection_rect, is_focus_editable  # noqa: E402
-from triggers.toggle import CLOSE, OPEN, HotkeyToggle  # noqa: E402
-from ui import (
-    gtk4_app,  # noqa: E402
-    theme,  # noqa: E402
-)
-from ui.popup import PopupWindow  # noqa: E402
+from plugin_system import plugin_loader
+from triggers.editable_detect import focused_selection_rect, is_focus_editable
+from triggers.toggle import CLOSE, OPEN, HotkeyToggle
+from ui import loop, theme
+from ui.gui_bridge import spawn_window
+from ui.popup import PopupWindow
 
 if TYPE_CHECKING:
     from triggers.watcher import SelectionWatcher
@@ -273,7 +207,7 @@ def _freeze_startup_objects() -> bool:
 
     gc.collect()
     gc.freeze()
-    return GLib.SOURCE_REMOVE
+    return False
 
 
 def _reset_first_run() -> None:
@@ -437,12 +371,12 @@ class App:
             self.popup.show_for(
                 text, x, y, ctype, editable=editable, rect=rect, via_hotkey=via_hotkey
             )
-            return GLib.SOURCE_REMOVE
+            return False
 
-        GLib.idle_add(_show)
+        loop.idle_add(_show)
 
     def _on_popup_hotkey(self) -> None:
-        """The popup hotkey, on the GTK thread: closes the popup when it's
+        """The popup hotkey, on the main thread: closes the popup when it's
         showing, opens it otherwise, and ignores autorepeat (pinned by
         `tests/test_daemon_lifecycle.py::test_popup_hotkey_closes_a_showing_popup`,
         `tests/test_daemon_lifecycle.py::test_popup_hotkey_opens_a_hidden_popup`,
@@ -481,15 +415,15 @@ class App:
         self._prepare_popup(text, x, y, via_hotkey)
 
     def _prepare_no_selection_popup(self, x: int, y: int, via_hotkey: bool = False) -> None:
-        """Worker thread: blocklist check, then the edit menu on the GTK thread."""
+        """Worker thread: blocklist check, then the edit menu on the main thread."""
         if _active_window_blocked(list(self.settings.get("blocklist_patterns") or [])):
             log.info("[blocked] suppressed no-selection popup -- active window blocked")
             return
-        GLib.idle_add(self._show_no_selection_popup, x, y, via_hotkey)
+        loop.idle_add(self._show_no_selection_popup, x, y, via_hotkey)
 
     def _show_no_selection_popup(self, x: int, y: int, via_hotkey: bool = False) -> bool:
         """The edit menu for an editable field with nothing selected, on the
-        GTK thread. "Paste from history" hops back to the GTK thread from the
+        main thread. "Paste from history" hops back to the main thread from the
         popup's worker (pinned by
         `tests/test_daemon_lifecycle.py::test_paste_from_history_goes_through_idle_add`)."""
 
@@ -514,7 +448,7 @@ class App:
                 (
                     "vinopop-clipboard-symbolic",
                     "Paste from history",
-                    lambda: GLib.idle_add(self._on_clipboard_hotkey),
+                    lambda: loop.idle_add(self._on_clipboard_hotkey),
                 )
             )
         items += [
@@ -523,7 +457,7 @@ class App:
         ]
         self._note_use()
         self.popup.show_actions(items, x, y, via_hotkey=via_hotkey)
-        return GLib.SOURCE_REMOVE
+        return False
 
     def _maybe_start_dblclick_watcher(self) -> None:
         """Start or stop the watcher to match double_click_popup_enabled. Idempotent."""
@@ -637,8 +571,15 @@ class App:
                 "ocr": self._on_ocr_hotkey,
                 "clipboard": self._on_clipboard_hotkey,
                 "settings": self.open_settings,
+                "reload-settings": self._reload_settings_from_disk,
+                "reload-plugins": self._schedule_plugin_reload,
+                "restart": self.restart,
             }
         )
+
+    def _reload_settings_from_disk(self) -> None:
+        self.settings.reload()
+        self._apply_saved_settings()
 
     def _start_ocr_hotkey(self) -> None:
         hotkey_str = (self.settings.get("ocr_hotkey") or "").strip()
@@ -789,7 +730,7 @@ class App:
     def _poll_tray(self) -> bool:
         if self.tray is not None:
             self.tray.poll()
-        return GLib.SOURCE_CONTINUE
+        return True
 
     def _start_tray(self) -> None:
         from tray.tray import Tray
@@ -804,7 +745,7 @@ class App:
             on_quit=self.quit,
             get_hide_after_minutes=lambda: self.settings.get_int("tray_idle_minutes"),
         )
-        GLib.timeout_add(TRAY_POLL_MS, self._poll_tray)
+        loop.timeout_add(TRAY_POLL_MS, self._poll_tray)
 
     def _note_use(self) -> None:
         """Keeps the tray icon in view, or brings it back (tray_idle_minutes)."""
@@ -872,26 +813,8 @@ class App:
             log.exception("plugin manager dialog crashed")
 
     def open_about(self) -> None:
-        about = Adw.AboutDialog()
-        about.set_application_name("vinoPop")
-        about.set_version(__version__)
-        about.set_comments(f"Context-aware actions for selected text ({get_backend().name}).")
-        about.set_license_type(Gtk.License.MIT_X11)
-        about.set_application_icon("vinopop")
-        project_url = (
-            os.environ.get("VINOPOP_PROJECT_URL") or "https://github.com/karanshukla/vinoPop"
-        )
-        about.set_website(project_url)
-        about.set_issue_url(f"{project_url.rstrip('/')}/issues")
-        about.set_developer_name("Karan Shukla")
-        about.add_credit_section(
-            "Based on LinuxPop by",
-            ["Robert Berge https://github.com/GaimsDevSoftware/linuxpop"],
-        )
-        about.add_link(vino_family.SITE_LABEL, vino_family.SITE)
-        for app in vino_family.others("vinoPop"):
-            about.add_link(f"{app.name}: {app.blurb}", app.page)
-        about.present(None)
+        self._note_use()
+        spawn_window(["about"])
 
     def _maybe_first_run(self) -> None:
         if FIRST_RUN_MARKER.is_file():
@@ -917,7 +840,7 @@ class App:
                         self.settings,
                         on_open_plugins=self.open_plugins,
                     )
-                    return GLib.SOURCE_REMOVE
+                    return False
                 except Exception:
                     log.exception("welcome dialog failed; falling back to notify")
                 from core import actions
@@ -927,24 +850,25 @@ class App:
                     "Select text anywhere to see actions. Use the tray icon for Settings and Plugins.",
                     timeout_ms=8000,
                 )
-            return GLib.SOURCE_REMOVE
+            return False
 
-        GLib.timeout_add(WELCOME_DELAY_MS, _open_welcome)
+        loop.timeout_add(WELCOME_DELAY_MS, _open_welcome)
 
     def _schedule_plugin_reload(self) -> None:
         """Debounced, so a burst of saves reloads the plugins once."""
         if self._reload_pending_id is not None:
-            GLib.source_remove(self._reload_pending_id)
+            loop.source_remove(self._reload_pending_id)
 
         def _do_reload() -> bool:
             self._reload_pending_id = None
             plugin_loader.load_all()
-            return GLib.SOURCE_REMOVE
+            return False
 
-        self._reload_pending_id = GLib.timeout_add(PLUGIN_RELOAD_DEBOUNCE_MS, _do_reload)
+        self._reload_pending_id = loop.timeout_add(PLUGIN_RELOAD_DEBOUNCE_MS, _do_reload)
 
     def quit(self) -> None:
-        gtk4_app.quit()
+        self.popup.shutdown()
+        loop.quit()
 
     def restart(self) -> None:
         """Quit, then main() starts vinoPop again in this process."""
@@ -967,15 +891,8 @@ class App:
 def _install_signal_handlers(app: App) -> None:
     """Quit through main()'s shutdown path on SIGINT, SIGTERM and SIGHUP:
     without it KGlobalAccel keeps the hotkeys' chords registered (pinned by
-    `tests/test_daemon_lifecycle.py::test_sigint_sigterm_sighup_quit_the_app`).
-    GLib's handlers, unlike Python's, fire while the main loop sits in C."""
-
-    def _quit(*_args: object) -> bool:
-        app.quit()
-        return GLib.SOURCE_CONTINUE
-
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, _quit)
+    `tests/test_daemon_lifecycle.py::test_sigint_sigterm_sighup_quit_the_app`)."""
+    loop.install_signal_handlers(app.quit)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -997,7 +914,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--json", action="store_true", help="Output --doctor results as JSON")
     p.add_argument(
         "--trigger",
-        choices=("popup", "ocr", "clipboard"),
+        choices=(
+            "popup",
+            "ocr",
+            "clipboard",
+            "settings",
+            "reload-settings",
+            "reload-plugins",
+            "restart",
+        ),
         help="Trigger an action in the running vinoPop instance and exit",
     )
     return p.parse_args(argv)
@@ -1018,19 +943,15 @@ def main(argv: list[str] | None = None) -> int:
         _reset_first_run()
 
     _setup_logging(args.debug)
-    log.info("[display] %s", _GDK_BACKEND_CHOICE)
+    log.info("[display] VinoUI frontend (backend=%s)", get_backend().name)
     get_backend().check_session()
-    # Before GTK init and hotkey grabs, so a second copy exits without
-    # disturbing the running one.
     _acquire_single_instance_lock()
     from core import autostart
 
     if autostart.migrate_from_main_py():
         log.info("[autostart] now starts the vinopop launcher instead of main.py")
 
-    # SIGCHLD stays at its default: SIG_IGN froze the UI
-    # (docs/how-it-works.md#threads-and-x11).
-    gtk4_app.init()
+    loop.init()
     theme.install_premium_theme(get_settings().get("theme", "dark") or "dark")
 
     app = App(enable_tray=not args.no_tray)
@@ -1044,9 +965,9 @@ def main(argv: list[str] | None = None) -> int:
         "on" if app.watcher else "off",
     )
     print("[vinopop] running - Ctrl+C to quit. Logs at " + str(LOG_FILE))
-    GLib.idle_add(_freeze_startup_objects)
+    loop.idle_add(_freeze_startup_objects)
 
-    gtk4_app.run()
+    loop.run()
     app.stop_inputs()
     if app.restart_requested:
         if app.tray is not None:

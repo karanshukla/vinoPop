@@ -577,18 +577,9 @@ _warned_not_x11 = False
 
 
 def gdk_display_is_x11(display=None) -> bool:
-    """True when GDK runs on X11 (a real Xorg session or XWayland)."""
-    try:
-        import gi
-
-        gi.require_version("Gdk", "4.0")
-        gi.require_version("GdkX11", "4.0")
-        from gi.repository import Gdk, GdkX11
-
-        display = display or Gdk.Display.get_default()
-        return isinstance(display, GdkX11.X11Display)
-    except (ImportError, ValueError):
-        return False
+    """True when an X11 DISPLAY is available (no GDK dependency in VinoUI mode)."""
+    del display
+    return bool(os.environ.get("DISPLAY"))
 
 
 def _xlib_display():
@@ -601,25 +592,14 @@ def _xlib_display():
 
 
 def _xwindow(win):
-    """The python-xlib Window for a realized Gtk.Window, or None."""
-    surface = win.get_surface()
-    if surface is None:
-        return None
-    from gi.repository import GdkX11
-
-    if not isinstance(surface, GdkX11.X11Surface):
-        return None
-    return _xlib_display().create_resource_object("window", surface.get_xid())
+    """Unused in VinoUI mode (no Gtk.Window / GdkX11 surface)."""
+    del win
+    return None
 
 
 def _scale_of(win) -> int:
-    """GDK's X11 surface scale (GDK_SCALE): X coordinates are device pixels,
-    the backend API takes logical pixels."""
-    try:
-        surface = win.get_surface()
-        return max(1, int(surface.get_scale_factor())) if surface else 1
-    except Exception:
-        return 1
+    del win
+    return 1
 
 
 def _on_popup_realize(win) -> None:

@@ -349,38 +349,29 @@ if [[ -e /run/.containerenv || -e /run/.toolboxenv ]]; then
 fi
 "$PYTHON" -c "import sys; sys.exit(sys.version_info < (3, 11))" 2>/dev/null \
     || { echo "[install] $PYTHON is older than Python 3.11, which vinoPop needs"
-         echo "[install]   (openSUSE Leap 15: VINOPOP_PYTHON=python3.11 bash install.sh, with that version's PyGObject)"
-         exit 1; }
-"$PYTHON" -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Gtk, Adw" 2>/dev/null \
-    || { echo "[install] missing GTK 4 / libadwaita for $PYTHON: $(hint "$(pkg gtk)")"
-         echo "[install]   (a venv only sees them if it was made with --system-site-packages on the distro's python3)"
-         exit 1; }
-# Debian's libgtk-4-1 only recommends the SVG pixbuf loader, so a minimal
-# install draws every icon (ours and the theme's) as image-missing.
-"$PYTHON" -c "import gi; gi.require_version('GdkPixbuf', '2.0'); from gi.repository import GdkPixbuf; import sys; sys.exit(0 if any(f.get_name() == 'svg' for f in GdkPixbuf.Pixbuf.get_formats()) else 1)" 2>/dev/null \
-    || { echo "[install] missing the SVG loader for GTK, so no icon would draw: $(hint "$(pkg svg)")"
          exit 1; }
 "$PYTHON" -c "import PySide6" 2>/dev/null \
     || notes+=("PySide6 is not installed, so there will be no tray icon: $(hint "$(pkg pyside6)") (not packaged on Ubuntu 24.04 and older: pip install PySide6 into a venv)")
-if [[ "$backend" == "wayland_kde" ]] \
-    && ! "$PYTHON" -c "import gi; gi.require_version('Gtk4LayerShell', '1.0')" 2>/dev/null; then
-    notes+=("gtk4-layer-shell is not installed, so the popup is placed through XWayland: $(hint "$(pkg layershell)")")
-fi
 # The KDE backend reaches KWin (cursor position, active window) and
 # KGlobalAccel (the hotkey) through dbus-python, and carries on without it.
 if [[ "$backend" == "wayland_kde" ]] && ! "$PYTHON" -c "import dbus" 2>/dev/null; then
     notes+=("dbus-python is not installed, so on KDE Plasma Wayland the hotkey, popup placement and active-window lookup won't work: $(hint "$(pkg dbus)")")
 fi
 if ! "$PYTHON" -c "import Xlib" 2>/dev/null; then
-    # The X11 backend can't run without it. On KDE Plasma Wayland only the
-    # popup's XWayland fallback (no gtk4-layer-shell) needs it.
-    if [[ "$backend" == "wayland_kde" ]] \
-        && "$PYTHON" -c "import gi; gi.require_version('Gtk4LayerShell', '1.0')" 2>/dev/null; then
-        notes+=("python-xlib is not installed (optional on KDE Plasma Wayland with gtk4-layer-shell)")
+    if [[ "$backend" == "wayland_kde" ]]; then
+        notes+=("python-xlib is not installed (optional on KDE Plasma Wayland)")
     else
         echo "[install] missing python-xlib: $(hint "$(pkg xlib)"), or pip install python-xlib into the venv"
         exit 1
     fi
+fi
+if [[ -f "$REPO_DIR/gui/Cargo.toml" ]] && has cargo; then
+    echo "[install] building VinoUI frontend (vinopop-gui)..."
+    cargo build --release --locked --manifest-path "$REPO_DIR/gui/Cargo.toml"
+    mkdir -p "$(dirname "$BIN_FILE")"
+    install -Dm755 "$REPO_DIR/gui/target/release/vinopop-gui" "$(dirname "$BIN_FILE")/vinopop-gui"
+elif ! has vinopop-gui && [[ ! -x "$REPO_DIR/gui/target/release/vinopop-gui" ]]; then
+    notes+=("vinopop-gui binary not found; install Rust (cargo) and run 'cargo build --release --manifest-path gui/Cargo.toml'")
 fi
 for note in "${notes[@]}"; do
     echo "[install] note: $note"

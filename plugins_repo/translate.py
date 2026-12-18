@@ -1,22 +1,12 @@
-# vinopop-plugin-version: 1
-"""Translate the selection in place, offline.
-
-Clicking Translate runs the selection through the local OpenVINO model and
-streams the translation into a small bubble over the selection. The bubble
-has a language picker to change the target on the fly; the choice is
-remembered in settings (`translate_target_lang`). Nothing leaves the
-machine.
-"""
+# vinopop-plugin-version: 2
+"""Translate the selection in place, offline, using the VinoUI AI Result Bubble."""
 
 from __future__ import annotations
 
 import logging
+import threading
 
-import gi
-
-gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
-from plugin_base import Plugin  # noqa: E402
+from plugin_base import Plugin
 
 log = logging.getLogger("vinopop")
 
@@ -72,54 +62,30 @@ def _translate(text: str) -> None:
     text = text.strip()
     if not text:
         return
-    import ai_bubble
-
+    from ui import ai_bubble
     from vino_ai import ai_worker
 
-    state = {"bubble": None, "code": _target_lang()}
+    state = {"code": _target_lang()}
 
-    def _run(bubble) -> None:
-        state["bubble"] = bubble
-        # A feeder tied to this run: a language switch makes it stale, which
-        # stops the run at its next token (or before it starts, if it was
-        # still queued) and drops anything it already sent.
-        sink = bubble.for_run()
+    def _run(sink) -> None:
         ai_worker.run_into(sink, "translate", text, lang=_ENGLISH_NAME[state["code"]])
 
-    def _picker() -> Gtk.Widget:
-        codes = [code for code, _label, _name in _LANGS]
-        drop = Gtk.DropDown.new(Gtk.StringList.new([label for _code, label, _n in _LANGS]))
-        drop.set_selected(codes.index(state["code"]))
-        drop.set_focusable(False)
+    def _on_lang_change(code: str, bubble) -> None:
+        if code not in _ENGLISH_NAME or code == state["code"]:
+            return
+        state["code"] = code
+        _save_target_lang(code)
+        new_sink = bubble.restart()
+        threading.Thread(target=_run, args=(new_sink,), daemon=True).start()
 
-        def _changed(d: Gtk.DropDown, _pspec) -> None:
-            idx = d.get_selected()
-            code = codes[idx] if idx < len(codes) else None
-            bubble = state["bubble"]
-            if not code or code == state["code"] or bubble is None:
-                return
-            state["code"] = code
-            _save_target_lang(code)
-            bubble.restart()
-            import threading
-
-            threading.Thread(target=_run, args=(bubble,), daemon=True).start()
-
-        def _popup(pop: Gtk.Popover, _pspec) -> None:
-            # Picking a language happens on a separate surface, outside the bubble
-            if state["bubble"] is not None:
-                state["bubble"].keep_open = pop.get_visible()
-
-        drop.connect("notify::selected", _changed)
-        # GtkDropDown has no "popup-shown"; watch its internal popover instead.
-        child = drop.get_first_child()
-        while child is not None:
-            if isinstance(child, Gtk.Popover):
-                child.connect("notify::visible", _popup)
-            child = child.get_next_sibling()
-        return drop
-
-    ai_bubble.show("Translate to", _run, header_widget_factory=_picker)
+    languages = [(code, label) for code, label, _name in _LANGS]
+    ai_bubble.show(
+        "Translate to",
+        _run,
+        languages=languages,
+        selected_lang=state["code"],
+        on_lang_change=_on_lang_change,
+    )
 
 
 def register(register_plugin) -> None:
@@ -129,7 +95,7 @@ def register(register_plugin) -> None:
             icon="preferences-desktop-locale-symbolic",
             tooltip="Translate",
             handler=_translate,
-            content_types=(),  # offer for any selection
+            content_types=(),
             priority=45,
         )
     )

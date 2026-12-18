@@ -38,7 +38,10 @@ extensions/firefox/dist/
 extensions/chrome/build/
 extensions/chrome/dist/
 
-# Coverage output (ci.yml test-gtk)
+# Coverage output (ci.yml)
 .coverage
 coverage.xml
 coverage.md
+
+# Rust VinoUI build artifacts
+/gui/target/

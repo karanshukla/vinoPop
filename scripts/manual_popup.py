@@ -1,58 +1,30 @@
 #!/usr/bin/env python3
-"""Tester at popup-vinduet vises korrekt uten å trenge X11-watcher."""
+"""Manual test harness for the VinoUI floating selection popup."""
+
+from __future__ import annotations
 
 import sys
+from pathlib import Path
 
-import gi
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-gi.require_version("Gtk", "4.0")
-from gi.repository import GLib  # noqa: E402
-
-sys.path.insert(0, ".")
-from core.classifier import ContentType  # noqa: E402
-from plugin_system import plugin_loader  # noqa: E402
-from ui import (
-    gtk4_app,  # noqa: E402
-    theme,  # noqa: E402
-)
-from ui.popup import PopupWindow  # noqa: E402
+from core.classifier import classify
+from plugin_system import plugin_loader
+from ui import loop
+from ui.popup import PopupWindow
 
 
-def main():
-    gtk4_app.init()
-    theme.install_premium_theme("dark")
+def main() -> int:
+    text = " ".join(sys.argv[1:]) or "https://vinopilot.ca"
     plugin_loader.load_all()
+    loop.init()
     popup = PopupWindow()
-
-    test_cases = [
-        ("sudo apt update && sudo apt upgrade -y", ContentType.COMMAND, 960, 540),
-        ("https://github.com/torvalds/linux", ContentType.URL, 960, 540),
-        ("dette er vanlig tekst for testing", ContentType.PLAIN_TEXT, 960, 540),
-    ]
-
-    index = [0]
-
-    def show_next():
-        if index[0] >= len(test_cases):
-            print("Alle tester vist - avslutter")
-            gtk4_app.quit()
-            return False
-        text, ctype, x, y = test_cases[index[0]]
-        print(f"Viser: [{ctype.value}] {text[:50]}")
-        popup.show_for(text, x, y, ctype)
-        index[0] += 1
-        return False
-
-    # Vis første test etter 500ms, deretter neste ved klikk utenfor
-    GLib.timeout_add(500, show_next)
-
-    def on_hide(*_):
-        GLib.timeout_add(400, show_next)
-
-    popup.win.connect("hide", on_hide)
-
-    gtk4_app.run()
+    ctype = classify(text)
+    popup.show_for(text, 400, 300, ctype, editable=True)
+    loop.timeout_add(8000, lambda: (popup.shutdown(), loop.quit(), False)[-1])
+    loop.run()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

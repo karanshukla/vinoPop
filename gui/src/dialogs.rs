@@ -1,0 +1,598 @@
+//! Focused VinoUI dialogs and overlays:
+//! - `confirm-run`: Review/edit a shell command before opening a terminal
+//! - `pin-snippet`: Pin selected text as a reusable snippet
+//! - `large-type`: Fullscreen giant text display
+//! - `ocr-select`: Fullscreen dimmed screenshot region selector
+
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use serde::{Deserialize, Serialize};
+use vino_ui::eframe::{self, egui};
+use vino_ui::icons::Icon;
+use vino_ui::widgets::{self, Button, Row};
+use vino_ui::{theme, window};
+
+use crate::state::{APP_ID, SettingsStore};
+use crate::window_chrome::{ChromeState, fullscreen_options, install_theme, standard_options};
+
+// ── Confirm Run in Terminal ───────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+struct ConfirmRunInput {
+    command: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ConfirmRunOutput {
+    Run { command: String },
+    Cancel,
+}
+
+pub struct ConfirmRunApp {
+    pub command: String,
+    pub editing: bool,
+    pub result: Option<ConfirmRunOutput>,
+    chrome: ChromeState,
+}
+
+impl ConfirmRunApp {
+    pub fn new(command: String, theme_pref: &str) -> Self {
+        Self {
+            command,
+            editing: false,
+            result: None,
+            chrome: ChromeState::new(theme_pref),
+        }
+    }
+
+    fn finish(&mut self, ctx: &egui::Context, out: ConfirmRunOutput) {
+        if let Ok(line) = serde_json::to_string(&out) {
+            let mut stdout = io::stdout().lock();
+            let _ = writeln!(stdout, "{line}");
+            let _ = stdout.flush();
+        }
+        self.result = Some(out);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.chrome.sync_on_focus(&ctx);
+        let p = theme::palette(&ctx);
+
+        let (esc, ctrl_enter, plain_enter) = ctx.input(|i| {
+            let enter = i.key_pressed(egui::Key::Enter);
+            (
+                i.key_pressed(egui::Key::Escape),
+                enter && i.modifiers.ctrl,
+                enter && !i.modifiers.ctrl && !i.modifiers.shift,
+            )
+        });
+
+        if esc {
+            self.finish(&ctx, ConfirmRunOutput::Cancel);
+            return;
+        }
+        let single_line = !self.command.contains('\n');
+        if ctrl_enter || (plain_enter && !self.editing && single_line) {
+            let cmd = self.command.clone();
+            self.finish(&ctx, ConfirmRunOutput::Run { command: cmd });
+            return;
+        }
+
+        if self.chrome.app_title_bar {
+            window::bar(
+                ui,
+                20.0,
+                |ui| {
+                    widgets::window_title(ui, "Run in terminal", p.text);
+                },
+                |_ui| {},
+            );
+        }
+
+        let mut run_now = false;
+        let mut cancel_now = false;
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(p.bg)
+                    .inner_margin(egui::Margin::same(20)),
+            )
+            .show(ui, |ui| {
+                widgets::small(
+                    ui,
+                    "Review this command before running it in your terminal:",
+                );
+                ui.add_space(8.0);
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.command)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(5)
+                        .interactive(self.editing),
+                );
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.add(Button::secondary("Cancel").small()).clicked() {
+                        cancel_now = true;
+                    }
+                    let edit_label = if self.editing { "Lock" } else { "Edit" };
+                    if ui
+                        .add(Button::secondary(edit_label).icon(Icon::Edit).small())
+                        .clicked()
+                    {
+                        self.editing = !self.editing;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(Button::primary("Run").icon(Icon::Terminal).small())
+                            .clicked()
+                        {
+                            run_now = true;
+                        }
+                    });
+                });
+            });
+
+        if run_now {
+            let cmd = self.command.clone();
+            self.finish(&ctx, ConfirmRunOutput::Run { command: cmd });
+        } else if cancel_now {
+            self.finish(&ctx, ConfirmRunOutput::Cancel);
+        }
+    }
+}
+
+impl eframe::App for ConfirmRunApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+pub fn run_confirm_run() -> ExitCode {
+    let store = SettingsStore::load();
+    let theme_pref = store.get_str("theme", "dark");
+    let mut buf = String::new();
+    let _ = io::stdin().read_to_string(&mut buf);
+    let cmd = serde_json::from_str::<ConfirmRunInput>(&buf)
+        .map(|i| i.command)
+        .unwrap_or_else(|_| buf.trim().to_owned());
+    let app_title_bar = window::app_title_bar();
+    let options = standard_options(APP_ID, [560.0, 260.0], [360.0, 220.0], app_title_bar);
+    match eframe::run_native(
+        "Run in terminal",
+        options,
+        Box::new(move |cc| {
+            install_theme(&cc.egui_ctx, &theme_pref);
+            Ok(Box::new(ConfirmRunApp::new(cmd, &theme_pref)))
+        }),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("[vinopop-gui] confirm-run failed: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+// ── Pin as Snippet ────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+struct PinSnippetInput {
+    text: String,
+    #[serde(default)]
+    default_name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PinSnippetOutput {
+    Pin {
+        name: String,
+        trigger: String,
+        category: String,
+    },
+    Cancel,
+}
+
+pub struct PinSnippetApp {
+    pub preview: String,
+    pub name: String,
+    pub trigger: String,
+    pub category: String,
+    pub result: Option<PinSnippetOutput>,
+    chrome: ChromeState,
+}
+
+impl PinSnippetApp {
+    pub fn new(preview: String, default_name: String, theme_pref: &str) -> Self {
+        Self {
+            preview,
+            name: default_name,
+            trigger: String::new(),
+            category: String::new(),
+            result: None,
+            chrome: ChromeState::new(theme_pref),
+        }
+    }
+
+    fn finish(&mut self, ctx: &egui::Context, out: PinSnippetOutput) {
+        if let Ok(line) = serde_json::to_string(&out) {
+            let mut stdout = io::stdout().lock();
+            let _ = writeln!(stdout, "{line}");
+            let _ = stdout.flush();
+        }
+        self.result = Some(out);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.chrome.sync_on_focus(&ctx);
+        let p = theme::palette(&ctx);
+
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.finish(&ctx, PinSnippetOutput::Cancel);
+            return;
+        }
+
+        if self.chrome.app_title_bar {
+            window::bar(
+                ui,
+                20.0,
+                |ui| {
+                    widgets::window_title(ui, "Pin as snippet", p.text);
+                },
+                |_ui| {},
+            );
+        }
+
+        let mut pin_now = false;
+        let mut cancel_now = false;
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(p.bg)
+                    .inner_margin(egui::Margin::same(20)),
+            )
+            .show(ui, |ui| {
+                widgets::small(ui, &self.preview);
+                ui.add_space(10.0);
+                widgets::group(ui, |ui| {
+                    Row::new("Name").show(ui, |ui, named| {
+                        named(ui.add(widgets::field(&mut self.name, "Snippet name", 240.0)));
+                    });
+                    Row::new("Trigger (optional)").show(ui, |ui, named| {
+                        named(ui.add(widgets::field(&mut self.trigger, ";trig", 160.0)));
+                    });
+                    Row::new("Category (optional)").show(ui, |ui, named| {
+                        named(ui.add(widgets::field(&mut self.category, "General", 160.0)));
+                    });
+                });
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.add(Button::secondary("Cancel").small()).clicked() {
+                        cancel_now = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(Button::primary("Pin").icon(Icon::Pin).small())
+                            .clicked()
+                        {
+                            pin_now = true;
+                        }
+                    });
+                });
+            });
+
+        if pin_now {
+            self.finish(
+                &ctx,
+                PinSnippetOutput::Pin {
+                    name: self.name.clone(),
+                    trigger: self.trigger.clone(),
+                    category: self.category.clone(),
+                },
+            );
+        } else if cancel_now {
+            self.finish(&ctx, PinSnippetOutput::Cancel);
+        }
+    }
+}
+
+impl eframe::App for PinSnippetApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+pub fn run_pin_snippet() -> ExitCode {
+    let store = SettingsStore::load();
+    let theme_pref = store.get_str("theme", "dark");
+    let mut buf = String::new();
+    let _ = io::stdin().read_to_string(&mut buf);
+    let input = serde_json::from_str::<PinSnippetInput>(&buf).unwrap_or(PinSnippetInput {
+        text: buf.trim().to_owned(),
+        default_name: String::new(),
+    });
+    let app_title_bar = window::app_title_bar();
+    let options = standard_options(APP_ID, [480.0, 320.0], [340.0, 260.0], app_title_bar);
+    match eframe::run_native(
+        "Pin as snippet",
+        options,
+        Box::new(move |cc| {
+            install_theme(&cc.egui_ctx, &theme_pref);
+            Ok(Box::new(PinSnippetApp::new(
+                input.text,
+                input.default_name,
+                &theme_pref,
+            )))
+        }),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("[vinopop-gui] pin-snippet failed: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+// ── Large Type ────────────────────────────────────────────────────────────────
+
+pub struct LargeTypeApp {
+    pub text: String,
+    pub dismissed: bool,
+}
+
+impl LargeTypeApp {
+    pub fn new(text: String) -> Self {
+        Self {
+            text,
+            dismissed: false,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let close_key = ctx.input(|i| {
+            i.key_pressed(egui::Key::Escape)
+                || i.key_pressed(egui::Key::Space)
+                || i.key_pressed(egui::Key::Enter)
+                || i.pointer.any_click()
+        });
+        if close_key {
+            self.dismissed = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(egui::Color32::from_rgba_unmultiplied(12, 13, 16, 232)))
+            .show(ui, |ui| {
+                ui.centered_and_justified(|ui| {
+                    ui.label(
+                        egui::RichText::new(&self.text)
+                            .size(84.0)
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    );
+                });
+            });
+    }
+}
+
+impl eframe::App for LargeTypeApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+pub fn run_large_type(text_arg: Option<String>) -> ExitCode {
+    let text = text_arg.unwrap_or_else(|| {
+        let mut buf = String::new();
+        let _ = io::stdin().read_to_string(&mut buf);
+        buf.trim().to_owned()
+    });
+    let options = fullscreen_options(APP_ID);
+    match eframe::run_native(
+        "vinoPop Large Type",
+        options,
+        Box::new(move |cc| {
+            install_theme(&cc.egui_ctx, "dark");
+            Ok(Box::new(LargeTypeApp::new(text)))
+        }),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("[vinopop-gui] large-type failed: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+// ── Screen OCR Region Selector ────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OcrRectOutput {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+pub struct OcrSelectApp {
+    image_path: PathBuf,
+    output_path: Option<PathBuf>,
+    texture: Option<egui::TextureHandle>,
+    image_size: [usize; 2],
+    drag_start: Option<egui::Pos2>,
+    drag_end: Option<egui::Pos2>,
+    pub output: Option<OcrRectOutput>,
+}
+
+impl OcrSelectApp {
+    pub fn new(image_path: PathBuf, output_path: Option<PathBuf>) -> Self {
+        Self {
+            image_path,
+            output_path,
+            texture: None,
+            image_size: [1, 1],
+            drag_start: None,
+            drag_end: None,
+            output: None,
+        }
+    }
+
+    fn ensure_texture(&mut self, ctx: &egui::Context) {
+        if self.texture.is_some() {
+            return;
+        }
+        if let Ok(img) = image::open(&self.image_path) {
+            let rgba = img.to_rgba8();
+            let size = [rgba.width() as usize, rgba.height() as usize];
+            self.image_size = size;
+            let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+            self.texture =
+                Some(ctx.load_texture("ocr_screenshot", color_image, egui::TextureOptions::LINEAR));
+        }
+    }
+
+    fn emit_rect(&mut self, ctx: &egui::Context, rect: egui::Rect, screen: egui::Rect) {
+        let sx = (self.image_size[0] as f32) / screen.width().max(1.0);
+        let sy = (self.image_size[1] as f32) / screen.height().max(1.0);
+        let x = ((rect.min.x - screen.min.x).max(0.0) * sx).round() as i32;
+        let y = ((rect.min.y - screen.min.y).max(0.0) * sy).round() as i32;
+        let w = (rect.width().max(1.0) * sx).round() as i32;
+        let h = (rect.height().max(1.0) * sy).round() as i32;
+        if let Some(ref out_path) = self.output_path
+            && let Ok(img) = image::open(&self.image_path)
+        {
+            let cx = (x.max(0) as u32).min(img.width().saturating_sub(1));
+            let cy = (y.max(0) as u32).min(img.height().saturating_sub(1));
+            let cw = (w.max(1) as u32).min(img.width().saturating_sub(cx));
+            let ch = (h.max(1) as u32).min(img.height().saturating_sub(cy));
+            let cropped = img.crop_imm(cx, cy, cw, ch);
+            let _ = cropped.save(out_path);
+        }
+        let out = OcrRectOutput { x, y, w, h };
+        if let Ok(line) = serde_json::to_string(&out) {
+            let mut stdout = io::stdout().lock();
+            let _ = writeln!(stdout, "{line}");
+            let _ = stdout.flush();
+        }
+        self.output = Some(out);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.ensure_texture(&ctx);
+
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+
+        let screen = ctx.content_rect();
+        if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+            let chosen = match (self.drag_start, self.drag_end) {
+                (Some(a), Some(b)) => egui::Rect::from_two_pos(a, b),
+                _ => screen,
+            };
+            self.emit_rect(&ctx, chosen, screen);
+            return;
+        }
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(egui::Color32::BLACK))
+            .show(ui, |ui| {
+                let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::drag());
+                let painter = ui.painter();
+                if let Some(ref tex) = self.texture {
+                    painter.image(
+                        tex.id(),
+                        rect,
+                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        egui::Color32::WHITE,
+                    );
+                }
+                // Dim overlay.
+                painter.rect_filled(
+                    rect,
+                    0.0,
+                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 115),
+                );
+
+                if resp.drag_started() {
+                    self.drag_start = resp.interact_pointer_pos();
+                    self.drag_end = self.drag_start;
+                }
+                if resp.dragged() {
+                    self.drag_end = resp.interact_pointer_pos();
+                }
+                if let (Some(a), Some(b)) = (self.drag_start, self.drag_end) {
+                    let sel = egui::Rect::from_two_pos(a, b);
+                    if let Some(ref tex) = self.texture {
+                        let uv_min = egui::pos2(
+                            ((sel.min.x - rect.min.x) / rect.width().max(1.0)).clamp(0.0, 1.0),
+                            ((sel.min.y - rect.min.y) / rect.height().max(1.0)).clamp(0.0, 1.0),
+                        );
+                        let uv_max = egui::pos2(
+                            ((sel.max.x - rect.min.x) / rect.width().max(1.0)).clamp(0.0, 1.0),
+                            ((sel.max.y - rect.min.y) / rect.height().max(1.0)).clamp(0.0, 1.0),
+                        );
+                        painter.image(
+                            tex.id(),
+                            sel,
+                            egui::Rect::from_min_max(uv_min, uv_max),
+                            egui::Color32::WHITE,
+                        );
+                    }
+                    let p = theme::palette(&ctx);
+                    painter.rect_stroke(
+                        sel,
+                        0.0,
+                        egui::Stroke::new(2.0, p.accent),
+                        egui::StrokeKind::Outside,
+                    );
+                    if resp.drag_stopped() && sel.width() >= 4.0 && sel.height() >= 4.0 {
+                        self.emit_rect(&ctx, sel, rect);
+                    }
+                }
+            });
+    }
+}
+
+impl eframe::App for OcrSelectApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+pub fn run_ocr_select(image_path: PathBuf, output_path: Option<PathBuf>) -> ExitCode {
+    let options = fullscreen_options(APP_ID);
+    match eframe::run_native(
+        "vinoPop Screen OCR",
+        options,
+        Box::new(move |cc| {
+            install_theme(&cc.egui_ctx, "dark");
+            Ok(Box::new(OcrSelectApp::new(image_path, output_path)))
+        }),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("[vinopop-gui] ocr-select failed: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}

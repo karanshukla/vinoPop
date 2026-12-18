@@ -1,0 +1,983 @@
+//! Plugin Manager window (Available, Installed, Custom + Recipe Wizard + Icon Picker, Order)
+//! built with VinoUI (`vino-user-interface`).
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use serde::{Deserialize, Serialize};
+use vino_ui::a11y;
+use vino_ui::eframe::{self, egui};
+use vino_ui::icons::{self, Icon};
+use vino_ui::widgets::{self, Button, ChipKind, Row, Tone};
+use vino_ui::{logo, theme, window};
+
+use crate::state::{
+    APP_ID, PICKER_ICONS, SettingsStore, map_icon_name, repo_root, trigger_daemon,
+    user_plugins_dir, user_recipes_dir,
+};
+use crate::window_chrome::{ChromeState, install_theme, standard_options};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginTab {
+    Available,
+    Installed,
+    Custom,
+    Order,
+}
+
+impl PluginTab {
+    pub const ALL: [Self; 4] = [Self::Available, Self::Installed, Self::Custom, Self::Order];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "available" | "browse" => Some(Self::Available),
+            "installed" => Some(Self::Installed),
+            "custom" | "recipes" => Some(Self::Custom),
+            "order" => Some(Self::Order),
+            _ => None,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Available => "Available",
+            Self::Installed => "Installed",
+            Self::Custom => "Custom",
+            Self::Order => "Order",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::Available => Icon::Download,
+            Self::Installed => Icon::Integration,
+            Self::Custom => Icon::Edit,
+            Self::Order => Icon::Sliders,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestEntry {
+    #[serde(default)]
+    pub file: String,
+    #[serde(default)]
+    pub recipe: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub category: String,
+}
+
+impl ManifestEntry {
+    fn is_recipe(&self) -> bool {
+        !self.recipe.is_empty()
+    }
+
+    fn filename(&self) -> &str {
+        if self.is_recipe() {
+            &self.recipe
+        } else {
+            &self.file
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecipeData {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_recipe_icon")]
+    pub icon: String,
+    #[serde(default = "default_recipe_action")]
+    pub action: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub template: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub content_types: Vec<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_recipe_icon() -> String {
+    "web-browser-symbolic".to_owned()
+}
+
+fn default_recipe_action() -> String {
+    "open_url".to_owned()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for RecipeData {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            icon: default_recipe_icon(),
+            action: default_recipe_action(),
+            url: "https://example.com/?q={q}".to_owned(),
+            command: String::new(),
+            template: String::new(),
+            message: String::new(),
+            content_types: Vec::new(),
+            enabled: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct RecipeWizardState {
+    step: usize,
+    editing_file: Option<PathBuf>,
+    recipe: RecipeData,
+    icon_search: String,
+    show_icon_picker: bool,
+    all_content_types: bool,
+    error: Option<String>,
+}
+
+impl RecipeWizardState {
+    fn new_recipe() -> Self {
+        Self {
+            step: 0,
+            editing_file: None,
+            recipe: RecipeData::default(),
+            icon_search: String::new(),
+            show_icon_picker: false,
+            all_content_types: true,
+            error: None,
+        }
+    }
+
+    fn edit(path: PathBuf, recipe: RecipeData) -> Self {
+        let all_content_types = recipe.content_types.is_empty();
+        Self {
+            step: 1,
+            editing_file: Some(path),
+            recipe,
+            icon_search: String::new(),
+            show_icon_picker: false,
+            all_content_types,
+            error: None,
+        }
+    }
+}
+
+pub struct PluginManagerWindow {
+    pub tab: PluginTab,
+    pub store: SettingsStore,
+    chrome: ChromeState,
+    manifest: Vec<ManifestEntry>,
+    installed_files: Vec<String>,
+    recipes: Vec<(PathBuf, RecipeData)>,
+    order_items: Vec<String>,
+    wizard: Option<RecipeWizardState>,
+    search: String,
+    toast: Option<(Tone, String)>,
+}
+
+impl PluginManagerWindow {
+    pub fn new(tab: Option<PluginTab>, store: SettingsStore) -> Self {
+        let theme_pref = store.get_str("theme", "dark");
+        let mut win = Self {
+            tab: tab.unwrap_or(PluginTab::Available),
+            store,
+            chrome: ChromeState::new(&theme_pref),
+            manifest: Vec::new(),
+            installed_files: Vec::new(),
+            recipes: Vec::new(),
+            order_items: Vec::new(),
+            wizard: None,
+            search: String::new(),
+            toast: None,
+        };
+        win.refresh_all();
+        win
+    }
+
+    pub fn refresh_all(&mut self) {
+        self.manifest = load_manifest();
+        self.installed_files = list_installed_py();
+        self.recipes = list_user_recipes();
+        self.rebuild_order_list();
+    }
+
+    fn rebuild_order_list(&mut self) {
+        let saved = self.store.get_string_list("plugin_order");
+        let mut known: Vec<String> = Vec::new();
+        for f in &self.installed_files {
+            known.push(f.trim_end_matches(".py").to_owned());
+        }
+        for (_, r) in &self.recipes {
+            if !r.id.is_empty() {
+                known.push(r.id.clone());
+            }
+        }
+        let mut ordered: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for id in saved {
+            if seen.insert(id.clone()) {
+                ordered.push(id);
+            }
+        }
+        for id in known {
+            if seen.insert(id.clone()) {
+                ordered.push(id);
+            }
+        }
+        self.order_items = ordered;
+    }
+
+    fn save_and_reload(&mut self) {
+        if let Err(err) = self.store.save() {
+            self.toast = Some((Tone::Error, format!("Could not save settings: {err}")));
+            return;
+        }
+        trigger_daemon("reload-plugins");
+    }
+
+    fn is_entry_installed(&self, entry: &ManifestEntry) -> bool {
+        if entry.is_recipe() {
+            user_recipes_dir().join(&entry.recipe).is_file()
+        } else {
+            user_plugins_dir().join(&entry.file).is_file()
+        }
+    }
+
+    fn install_entry(&mut self, entry: &ManifestEntry) {
+        let Some(root) = repo_root() else {
+            self.toast = Some((
+                Tone::Error,
+                "Could not locate bundled plugins directory.".to_owned(),
+            ));
+            return;
+        };
+        let (src, dst_dir, filename) = if entry.is_recipe() {
+            (
+                root.join("plugins_repo/recipes").join(&entry.recipe),
+                user_recipes_dir(),
+                entry.recipe.as_str(),
+            )
+        } else {
+            (
+                root.join("plugins_repo").join(&entry.file),
+                user_plugins_dir(),
+                entry.file.as_str(),
+            )
+        };
+        if let Err(err) = fs::create_dir_all(&dst_dir) {
+            self.toast = Some((Tone::Error, format!("Create dir failed: {err}")));
+            return;
+        }
+        match fs::copy(&src, dst_dir.join(filename)) {
+            Ok(_) => {
+                self.toast = Some((Tone::Info, format!("Installed {}.", entry.title)));
+                self.refresh_all();
+                trigger_daemon("reload-plugins");
+            }
+            Err(err) => {
+                self.toast = Some((Tone::Error, format!("Install failed: {err}")));
+            }
+        }
+    }
+
+    fn remove_entry(&mut self, entry: &ManifestEntry) {
+        let target = if entry.is_recipe() {
+            user_recipes_dir().join(&entry.recipe)
+        } else {
+            user_plugins_dir().join(&entry.file)
+        };
+        if let Err(err) = fs::remove_file(&target) {
+            self.toast = Some((Tone::Error, format!("Remove failed: {err}")));
+            return;
+        }
+        self.toast = Some((Tone::Info, format!("Removed {}.", entry.title)));
+        self.refresh_all();
+        trigger_daemon("reload-plugins");
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.chrome.sync_on_focus(&ctx);
+        let p = theme::palette(&ctx);
+        let win_w = ctx.content_rect().width();
+        let wide = win_w >= widgets::SIDEBAR_FROM;
+
+        let hdr = self.chrome.header_colors(&ctx);
+        if wide {
+            if self.chrome.app_title_bar {
+                window::bar(
+                    ui,
+                    widgets::page_inset(win_w),
+                    |ui| {
+                        widgets::window_title(ui, "vinoPop Plugins", p.text);
+                    },
+                    |_ui| {},
+                );
+            }
+            egui::Panel::left("plugins_sidebar")
+                .exact_size(widgets::sidebar_width(win_w))
+                .resizable(false)
+                .frame(widgets::sidebar_frame(p))
+                .show(ui, |ui| {
+                    widgets::sidebar_brand(ui, Some(logo::pop), "Plugins", "Actions & recipes");
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        a11y::tab_list(ui, "Plugin sections");
+                        for tab in PluginTab::ALL {
+                            if widgets::nav_item(
+                                ui,
+                                tab.icon(),
+                                tab.title(),
+                                tab.title(),
+                                self.tab == tab,
+                                None,
+                            )
+                            .clicked()
+                            {
+                                self.tab = tab;
+                            }
+                        }
+                    });
+                });
+        } else {
+            egui::Panel::top("plugins_header")
+                .frame(widgets::header_frame(hdr, p))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        logo::pop(ui, 22.0);
+                        ui.add_space(6.0);
+                        widgets::window_title(ui, "vinoPop Plugins", hdr.text);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if self.chrome.app_title_bar {
+                                window::controls(ui);
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        a11y::tab_list(ui, "Plugin sections");
+                        for tab in PluginTab::ALL {
+                            if widgets::tab(ui, tab.title(), self.tab == tab, true, hdr).clicked() {
+                                self.tab = tab;
+                            }
+                        }
+                    });
+                });
+        }
+
+        let inset = if wide {
+            widgets::page_inset(win_w)
+        } else {
+            widgets::content_inset(win_w)
+        };
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(p.bg).inner_margin(egui::Margin {
+                left: inset as i8,
+                top: 20,
+                right: 0,
+                bottom: 0,
+            }))
+            .show(ui, |ui| {
+                widgets::page_scroll(ui, self.tab.title(), widgets::CONTENT_MAX, |ui| {
+                    widgets::title(ui, self.tab.title());
+                    if let Some((tone, msg)) = self.toast.clone() {
+                        widgets::banner(ui, tone, &msg, |ui| {
+                            if ui.add(Button::secondary("Dismiss").small()).clicked() {
+                                self.toast = None;
+                            }
+                        });
+                        ui.add_space(8.0);
+                    }
+                    match self.tab {
+                        PluginTab::Available => self.show_available(ui),
+                        PluginTab::Installed => self.show_installed(ui),
+                        PluginTab::Custom => self.show_custom(ui),
+                        PluginTab::Order => self.show_order(ui),
+                    }
+                });
+            });
+
+        self.show_wizard_modal(&ctx);
+        if self.chrome.app_title_bar {
+            window::edges(ui);
+        }
+    }
+
+    fn show_available(&mut self, ui: &mut egui::Ui) {
+        widgets::search_field(
+            ui,
+            &mut self.search,
+            "Filter plugins…",
+            "Filter plugins",
+            280.0,
+        );
+        ui.add_space(8.0);
+        let q = self.search.trim().to_ascii_lowercase();
+        let entries: Vec<ManifestEntry> = self
+            .manifest
+            .iter()
+            .filter(|e| {
+                q.is_empty()
+                    || e.title.to_ascii_lowercase().contains(&q)
+                    || e.description.to_ascii_lowercase().contains(&q)
+                    || e.category.to_ascii_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect();
+
+        if entries.is_empty() {
+            widgets::empty_state(ui, "No matching plugins found.", |_| {});
+            return;
+        }
+
+        let mut install_target: Option<ManifestEntry> = None;
+        let mut remove_target: Option<ManifestEntry> = None;
+        widgets::group(ui, |ui| {
+            for entry in &entries {
+                let installed = self.is_entry_installed(entry);
+                let title = if entry.title.is_empty() {
+                    entry.filename()
+                } else {
+                    &entry.title
+                };
+                let desc = entry.description.replace('→', "->").replace('↔', "<->");
+                Row::new(title).help(&desc).show(ui, |ui, _| {
+                    ui.horizontal(|ui| {
+                        if !entry.category.is_empty() {
+                            widgets::tag(ui, Tone::Neutral, &entry.category);
+                        }
+                        if installed {
+                            if ui.add(Button::secondary("Remove").small()).clicked() {
+                                remove_target = Some(entry.clone());
+                            }
+                        } else if ui.add(Button::primary("Install").small()).clicked() {
+                            install_target = Some(entry.clone());
+                        }
+                    });
+                });
+            }
+        });
+
+        if let Some(e) = install_target {
+            self.install_entry(&e);
+        }
+        if let Some(e) = remove_target {
+            self.remove_entry(&e);
+        }
+    }
+
+    fn show_installed(&mut self, ui: &mut egui::Ui) {
+        if self.installed_files.is_empty() {
+            widgets::empty_state(
+                ui,
+                "No Python plugins installed in ~/.config/vinopop/plugins.",
+                |_| {},
+            );
+            return;
+        }
+        let mut disabled: HashSet<String> = self
+            .store
+            .get_string_list("disabled_plugins")
+            .into_iter()
+            .collect();
+        let mut remove_file: Option<String> = None;
+        let mut changed = false;
+
+        widgets::group(ui, |ui| {
+            for file in &self.installed_files {
+                let id = file.trim_end_matches(".py").to_owned();
+                let mut enabled = !disabled.contains(&id);
+                Row::new(file).help(&id).show(ui, |ui, _| {
+                    ui.horizontal(|ui| {
+                        if widgets::switch(ui, &mut enabled, file).changed() {
+                            if enabled {
+                                disabled.remove(&id);
+                            } else {
+                                disabled.insert(id.clone());
+                            }
+                            changed = true;
+                        }
+                        if ui.add(Button::secondary("Remove").small()).clicked() {
+                            remove_file = Some(file.clone());
+                        }
+                    });
+                });
+            }
+        });
+
+        if changed {
+            let mut list: Vec<String> = disabled.into_iter().collect();
+            list.sort();
+            self.store.set_string_list("disabled_plugins", &list);
+            self.save_and_reload();
+        }
+        if let Some(file) = remove_file {
+            let _ = fs::remove_file(user_plugins_dir().join(&file));
+            self.refresh_all();
+            trigger_daemon("reload-plugins");
+        }
+    }
+
+    fn show_custom(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if ui.add(Button::primary("New action…")).clicked() {
+                self.wizard = Some(RecipeWizardState::new_recipe());
+            }
+        });
+        ui.add_space(10.0);
+
+        if self.recipes.is_empty() {
+            widgets::empty_state(
+                ui,
+                "No custom actions yet. Create one to open URLs, run commands, or transform text.",
+                |_| {},
+            );
+            return;
+        }
+
+        let mut edit_req: Option<(PathBuf, RecipeData)> = None;
+        let mut delete_req: Option<PathBuf> = None;
+        let mut toggle_req: Option<(PathBuf, RecipeData)> = None;
+
+        widgets::group(ui, |ui| {
+            for (path, recipe) in &self.recipes {
+                let mut enabled = recipe.enabled;
+                let help = format!("Action: {}", recipe.action);
+                Row::new(&recipe.name).help(&help).show(ui, |ui, _| {
+                    ui.horizontal(|ui| {
+                        if widgets::switch(ui, &mut enabled, &recipe.name).changed() {
+                            let mut updated = recipe.clone();
+                            updated.enabled = enabled;
+                            toggle_req = Some((path.clone(), updated));
+                        }
+                        if ui.add(Button::secondary("Edit").small()).clicked() {
+                            edit_req = Some((path.clone(), recipe.clone()));
+                        }
+                        if ui.add(Button::ghost("Delete").small()).clicked() {
+                            delete_req = Some(path.clone());
+                        }
+                    });
+                });
+            }
+        });
+
+        if let Some((path, updated)) = toggle_req
+            && let Ok(json) = serde_json::to_string_pretty(&updated)
+        {
+            let _ = fs::write(&path, format!("{json}\n"));
+            self.refresh_all();
+            trigger_daemon("reload-plugins");
+        }
+        if let Some((path, recipe)) = edit_req {
+            self.wizard = Some(RecipeWizardState::edit(path, recipe));
+        }
+        if let Some(path) = delete_req {
+            let _ = fs::remove_file(&path);
+            self.refresh_all();
+            trigger_daemon("reload-plugins");
+        }
+    }
+
+    fn show_order(&mut self, ui: &mut egui::Ui) {
+        if self.order_items.is_empty() {
+            widgets::empty_state(ui, "No plugins available to reorder.", |_| {});
+            return;
+        }
+        let mut swap: Option<(usize, usize)> = None;
+        let len = self.order_items.len();
+        widgets::group(ui, |ui| {
+            for (idx, item) in self.order_items.iter().enumerate() {
+                Row::new(item).show(ui, |ui, _| {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                idx > 0,
+                                Button::secondary("Up").icon(Icon::ArrowUp).small(),
+                            )
+                            .clicked()
+                        {
+                            swap = Some((idx, idx - 1));
+                        }
+                        if ui
+                            .add_enabled(
+                                idx + 1 < len,
+                                Button::secondary("Down").icon(Icon::ArrowDown).small(),
+                            )
+                            .clicked()
+                        {
+                            swap = Some((idx, idx + 1));
+                        }
+                    });
+                });
+            }
+        });
+        if let Some((a, b)) = swap {
+            self.order_items.swap(a, b);
+            self.store
+                .set_string_list("plugin_order", &self.order_items);
+            self.save_and_reload();
+        }
+    }
+
+    fn show_wizard_modal(&mut self, ctx: &egui::Context) {
+        let Some(wiz) = self.wizard.as_mut() else {
+            return;
+        };
+        let p = theme::palette(ctx);
+        let mut close_wizard = false;
+        let mut save_recipe: Option<(Option<PathBuf>, RecipeData)> = None;
+
+        egui::Window::new("Custom action wizard")
+            .collapsible(false)
+            .resizable(true)
+            .default_size([640.0, 500.0])
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                let steps = ["Intro", "Action", "Label & Icon", "Details", "Filter", "Confirm"];
+                ui.horizontal(|ui| {
+                    for (i, label) in steps.iter().enumerate() {
+                        let kind = if i == wiz.step {
+                            ChipKind::Ok
+                        } else {
+                            ChipKind::Neutral
+                        };
+                        widgets::chip(ui, kind, label);
+                    }
+                });
+                ui.add_space(10.0);
+
+                if let Some(ref err) = wiz.error {
+                    widgets::banner(ui, Tone::Error, err, |_| {});
+                    ui.add_space(6.0);
+                }
+
+                match wiz.step {
+                    0 => {
+                        ui.label("Create a custom button for the vinoPop action bar.");
+                        ui.add_space(6.0);
+                        widgets::small(
+                            ui,
+                            "1. Select text anywhere  ->  2. Click your button  ->  3. Open a URL, run a command, copy a template, or notify.",
+                        );
+                    }
+                    1 => {
+                        ui.label("Choose what this button does:");
+                        ui.add_space(6.0);
+                        let actions = [
+                            ("open_url", "Open URL", "Open a website with {q} or {text}."),
+                            ("run_command", "Run command", "Run a shell command with the selection."),
+                            ("copy_transformed", "Copy transformed", "Format and copy text to clipboard."),
+                            ("notify", "Show notification", "Display a desktop notification."),
+                        ];
+                        widgets::group(ui, |ui| {
+                            for (key, title, help) in actions {
+                                let selected = wiz.recipe.action == key;
+                                Row::new(title).help(help).show(ui, |ui, _| {
+                                    let btn = if selected {
+                                        Button::primary("Selected").small()
+                                    } else {
+                                        Button::secondary("Choose").small()
+                                    };
+                                    if ui.add(btn).clicked() {
+                                        wiz.recipe.action = key.to_owned();
+                                    }
+                                });
+                            }
+                        });
+                    }
+                    2 => {
+                        widgets::group(ui, |ui| {
+                            Row::new("Button name").show(ui, |ui, named| {
+                                named(ui.add(widgets::field(&mut wiz.recipe.name, "Search MDN", 240.0)));
+                            });
+                            Row::new("Icon").show(ui, |ui, _| {
+                                ui.horizontal(|ui| {
+                                    icons::icon(ui, map_icon_name(&wiz.recipe.icon), 18.0, p.text);
+                                    widgets::mono(ui, &wiz.recipe.icon);
+                                    if ui
+                                        .add(Button::secondary("Browse icons…").small())
+                                        .clicked()
+                                    {
+                                        wiz.show_icon_picker = !wiz.show_icon_picker;
+                                    }
+                                });
+                            });
+                        });
+
+                        if wiz.show_icon_picker {
+                            ui.add_space(8.0);
+                            widgets::search_field(
+                                ui,
+                                &mut wiz.icon_search,
+                                "Filter icons…",
+                                "Filter icons",
+                                220.0,
+                            );
+                            ui.add_space(4.0);
+                            let q = wiz.icon_search.trim().to_ascii_lowercase();
+                            egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    for (icon_name, label) in PICKER_ICONS {
+                                        if !q.is_empty()
+                                            && !icon_name.contains(&q)
+                                            && !label.to_ascii_lowercase().contains(&q)
+                                        {
+                                            continue;
+                                        }
+                                        if ui
+                                            .add(
+                                                Button::secondary(*label)
+                                                    .icon(map_icon_name(icon_name))
+                                                    .small(),
+                                            )
+                                            .clicked()
+                                        {
+                                            wiz.recipe.icon = (*icon_name).to_owned();
+                                            wiz.show_icon_picker = false;
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    }
+                    3 => {
+                        let (label, target) = match wiz.recipe.action.as_str() {
+                            "open_url" => ("URL template (use {q} for URL-encoded text):", &mut wiz.recipe.url),
+                            "run_command" => ("Command template (use {text} for selection):", &mut wiz.recipe.command),
+                            "notify" => ("Notification message template:", &mut wiz.recipe.message),
+                            _ => ("Output template:", &mut wiz.recipe.template),
+                        };
+                        ui.label(label);
+                        ui.add_space(4.0);
+                        ui.add(
+                            egui::TextEdit::multiline(target)
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(5),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for ph in ["{text}", "{q}", "{date}", "{time}", "{clipboard}"] {
+                                if ui.add(Button::secondary(ph).small()).clicked() {
+                                    target.push_str(ph);
+                                }
+                            }
+                        });
+                    }
+                    4 => {
+                        widgets::group(ui, |ui| {
+                            Row::new("Show for all text")
+                                .help("Turn off to limit this button to specific content types.")
+                                .show(ui, |ui, _| {
+                                    widgets::switch(ui, &mut wiz.all_content_types, "Show for all text");
+                                });
+                        });
+                        if !wiz.all_content_types {
+                            ui.add_space(6.0);
+                            let types = ["url", "email", "path", "command", "plain_text"];
+                            widgets::group(ui, |ui| {
+                                for ct in types {
+                                    let mut on = wiz.recipe.content_types.iter().any(|c| c == ct);
+                                    Row::new(ct).show(ui, |ui, _| {
+                                        if widgets::switch(ui, &mut on, ct).changed() {
+                                            if on {
+                                                wiz.recipe.content_types.push(ct.to_owned());
+                                            } else {
+                                                wiz.recipe.content_types.retain(|c| c != ct);
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                    }
+                    _ => {
+                        widgets::group(ui, |ui| {
+                            Row::new("Name").show(ui, |ui, _| {
+                                ui.label(&wiz.recipe.name);
+                            });
+                            Row::new("Action").show(ui, |ui, _| {
+                                widgets::tag(ui, Tone::Neutral, &wiz.recipe.action);
+                            });
+                            Row::new("Icon").show(ui, |ui, _| {
+                                widgets::mono(ui, &wiz.recipe.icon);
+                            });
+                        });
+                    }
+                }
+
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.add(Button::ghost("Cancel").small()).clicked() {
+                        close_wizard = true;
+                    }
+                    if wiz.step > 0 && ui.add(Button::secondary("Back").small()).clicked() {
+                        wiz.step -= 1;
+                        wiz.error = None;
+                    }
+                    if wiz.step + 1 < steps.len() {
+                        if ui.add(Button::primary("Next").small()).clicked() {
+                            wiz.step += 1;
+                            wiz.error = None;
+                        }
+                    } else if ui.add(Button::primary("Save action").small()).clicked() {
+                        if wiz.recipe.name.trim().is_empty() {
+                            wiz.error = Some("Give this button a name first.".to_owned());
+                        } else {
+                            let mut r = wiz.recipe.clone();
+                            if r.id.trim().is_empty() {
+                                r.id = slugify(&r.name);
+                            }
+                            if wiz.all_content_types {
+                                r.content_types.clear();
+                            }
+                            save_recipe = Some((wiz.editing_file.clone(), r));
+                        }
+                    }
+                });
+            });
+
+        if close_wizard {
+            self.wizard = None;
+        } else if let Some((existing, recipe)) = save_recipe {
+            let dir = user_recipes_dir();
+            let _ = fs::create_dir_all(&dir);
+            let target = existing.unwrap_or_else(|| dir.join(format!("{}.json", recipe.id)));
+            match serde_json::to_string_pretty(&recipe) {
+                Ok(json) => {
+                    if let Err(err) = fs::write(&target, format!("{json}\n")) {
+                        self.toast = Some((Tone::Error, format!("Save recipe failed: {err}")));
+                    } else {
+                        self.wizard = None;
+                        self.toast = Some((Tone::Info, format!("Saved {}.", recipe.name)));
+                        self.refresh_all();
+                        trigger_daemon("reload-plugins");
+                    }
+                }
+                Err(err) => {
+                    self.toast = Some((Tone::Error, format!("Serialize recipe failed: {err}")));
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for PluginManagerWindow {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        vino_ui::input::faster_touchpad(raw_input);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+fn load_manifest() -> Vec<ManifestEntry> {
+    let Some(root) = repo_root() else {
+        return Vec::new();
+    };
+    let path = root.join("plugins_repo/manifest.json");
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<ManifestEntry>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn list_installed_py() -> Vec<String> {
+    let dir = user_plugins_dir();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".py") && !name.starts_with('_') {
+                Some(name)
+            } else {
+                None
+            }
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn list_user_recipes() -> Vec<(PathBuf, RecipeData)> {
+    let dir = user_recipes_dir();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.extension().and_then(|e| e.to_str()) == Some("json")
+            && let Ok(text) = fs::read_to_string(&p)
+            && let Ok(mut data) = serde_json::from_str::<RecipeData>(&text)
+        {
+            if data.id.is_empty() {
+                data.id = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("recipe")
+                    .to_owned();
+            }
+            if data.name.is_empty() {
+                data.name = data.id.clone();
+            }
+            out.push((p, data));
+        }
+    }
+    out.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+    out
+}
+
+fn slugify(s: &str) -> String {
+    let slug: String = s
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let trimmed = slug.trim_matches('-');
+    if trimmed.is_empty() {
+        "custom-action".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+pub fn run(tab: Option<&str>) -> ExitCode {
+    let store = SettingsStore::load();
+    let theme_pref = store.get_str("theme", "dark");
+    let app_title_bar = window::app_title_bar();
+    let parsed_tab = tab.and_then(PluginTab::parse);
+    let options = standard_options(APP_ID, [860.0, 640.0], [360.0, 340.0], app_title_bar);
+    match eframe::run_native(
+        "vinoPop Plugins",
+        options,
+        Box::new(move |cc| {
+            install_theme(&cc.egui_ctx, &theme_pref);
+            Ok(Box::new(PluginManagerWindow::new(parsed_tab, store)))
+        }),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("[vinopop-gui] plugins window failed: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}

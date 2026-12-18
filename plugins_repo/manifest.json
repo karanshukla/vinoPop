@@ -14,7 +14,7 @@
   },
   {
     "file": "translate.py",
-    "version": 1,
+    "version": 2,
     "title": "Translate",
     "description": "Translate selected text offline in a bubble with a language picker.",
     "category": "AI",
@@ -65,7 +65,7 @@
   },
   {
     "file": "large_type.py",
-    "version": 1,
+    "version": 2,
     "title": "Large type",
     "description": "Display selected text in giant fullscreen type.",
     "category": "Productivity",

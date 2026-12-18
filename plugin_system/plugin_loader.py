@@ -100,14 +100,8 @@ def _install_all_icons() -> None:
 
 
 def _icon_theme():
-    """The GTK 4 icon theme for the default display, or None when GTK isn't
-    loaded or has no display (tests, --doctor)."""
-    if "gi.repository.Gtk" not in sys.modules:
-        return None
-    from gi.repository import Gdk, Gtk
-
-    display = Gdk.Display.get_default()
-    return Gtk.IconTheme.get_for_display(display) if display is not None else None
+    """No GTK icon theme in VinoUI mode."""
+    return None
 
 
 def _sync_user_icons() -> None:
