@@ -106,7 +106,8 @@ main() {
     fetch get.sh
     # The VinoUI frontend, prebuilt for this machine when the release has one;
     # install.sh otherwise builds it with cargo, or says what's missing.
-    local gui="vinopop-gui-$(uname -m)-linux"
+    local gui
+    gui="vinopop-gui-$(uname -m)-linux"
     if awk '{ sub(/^\*/, "", $2); print $2 }' "$WORK/SHA256SUMS" | grep -qxF "$gui"; then
         fetch "$gui"
     else
