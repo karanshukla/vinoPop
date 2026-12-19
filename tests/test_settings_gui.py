@@ -124,7 +124,10 @@ def test_ai_bubble_worker_exception_reports_error(monkeypatch) -> None:
     sent: list[dict] = []
 
     def _fake_start(self) -> None:
-        self._send = lambda msg: (sent.append(msg), done_event.set() if msg.get("cmd") == "done" else None)  # type: ignore[method-assign]
+        self._send = lambda msg: (
+            sent.append(msg),
+            done_event.set() if msg.get("cmd") == "done" else None,
+        )  # type: ignore[method-assign]
 
     monkeypatch.setattr(ai_bubble.ResultBubble, "start", _fake_start)
 
