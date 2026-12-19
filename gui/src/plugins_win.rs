@@ -317,23 +317,23 @@ impl PluginManagerWindow {
         let wide = win_w >= widgets::SIDEBAR_FROM;
 
         let hdr = self.chrome.header_colors(&ctx);
+        let app_title_bar = self.chrome.app_title_bar;
         if wide {
-            if self.chrome.app_title_bar {
-                window::bar(
-                    ui,
-                    widgets::page_inset(win_w),
-                    |ui| {
-                        widgets::window_title(ui, "vinoPop Plugins", p.text);
-                    },
-                    |_ui| {},
-                );
-            }
             egui::Panel::left("plugins_sidebar")
                 .exact_size(widgets::sidebar_width(win_w))
                 .resizable(false)
                 .frame(widgets::sidebar_frame(p))
                 .show(ui, |ui| {
                     widgets::sidebar_brand(ui, Some(logo::pop), "Plugins", "Actions & recipes");
+                    if app_title_bar {
+                        let clip = ui.clip_rect();
+                        let brand_bottom = ui.min_rect().bottom();
+                        window::drag(
+                            ui,
+                            egui::Rect::from_x_y_ranges(clip.x_range(), clip.top()..=brand_bottom),
+                            "brand",
+                        );
+                    }
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         a11y::tab_list(ui, "Plugin sections");
@@ -379,6 +379,19 @@ impl PluginManagerWindow {
                 });
         }
 
+        let bar = wide && app_title_bar;
+        if bar {
+            let title = self.tab.title();
+            window::bar(
+                ui,
+                widgets::page_inset(win_w),
+                |ui| {
+                    widgets::title(ui, title);
+                },
+                |_ui| {},
+            );
+        }
+
         let inset = if wide {
             widgets::page_inset(win_w)
         } else {
@@ -387,13 +400,21 @@ impl PluginManagerWindow {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(p.bg).inner_margin(egui::Margin {
                 left: inset as i8,
-                top: 20,
+                top: if bar {
+                    2
+                } else if wide {
+                    20
+                } else {
+                    12
+                },
                 right: 0,
                 bottom: 0,
             }))
             .show(ui, |ui| {
                 widgets::page_scroll(ui, self.tab.title(), widgets::CONTENT_MAX, |ui| {
-                    widgets::title(ui, self.tab.title());
+                    if !bar {
+                        widgets::title(ui, self.tab.title());
+                    }
                     if let Some((tone, msg)) = self.toast.clone() {
                         widgets::banner(ui, tone, &msg, |ui| {
                             if ui.add(Button::secondary("Dismiss").small()).clicked() {

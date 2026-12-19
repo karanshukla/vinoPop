@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use serde_json::{Map, Value};
 use vino_ui::icons::Icon;
@@ -114,7 +115,23 @@ pub struct SettingsStore {
     pub data: Map<String, Value>,
 }
 
+/// `core/settings.py`'s `DEFAULTS`, exported to `data/settings-defaults.json`
+/// (`tests/test_settings_defaults_json.py` fails when the two drift).
+fn python_defaults() -> &'static Map<String, Value> {
+    static DEFAULTS: OnceLock<Map<String, Value>> = OnceLock::new();
+    DEFAULTS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../data/settings-defaults.json"))
+            .expect("data/settings-defaults.json is a JSON object")
+    })
+}
+
 impl SettingsStore {
+    /// The stored value, else the daemon's default: `settings.json` only holds
+    /// keys the user changed.
+    fn lookup(&self, key: &str) -> Option<&Value> {
+        self.data.get(key).or_else(|| python_defaults().get(key))
+    }
+
     pub fn load() -> Self {
         Self::load_from(settings_path())
     }
@@ -154,30 +171,24 @@ impl SettingsStore {
     }
 
     pub fn get_bool(&self, key: &str, default: bool) -> bool {
-        self.data
-            .get(key)
-            .and_then(Value::as_bool)
-            .unwrap_or(default)
+        self.lookup(key).and_then(Value::as_bool).unwrap_or(default)
     }
 
     pub fn get_i64(&self, key: &str, default: i64) -> i64 {
-        self.data
-            .get(key)
+        self.lookup(key)
             .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
             .unwrap_or(default)
     }
 
     pub fn get_str(&self, key: &str, default: &str) -> String {
-        self.data
-            .get(key)
+        self.lookup(key)
             .and_then(Value::as_str)
             .unwrap_or(default)
             .to_owned()
     }
 
     pub fn get_string_list(&self, key: &str) -> Vec<String> {
-        self.data
-            .get(key)
+        self.lookup(key)
             .and_then(Value::as_array)
             .map(|arr| {
                 arr.iter()
@@ -189,8 +200,7 @@ impl SettingsStore {
     }
 
     pub fn get_string_map(&self, key: &str) -> BTreeMap<String, String> {
-        self.data
-            .get(key)
+        self.lookup(key)
             .and_then(Value::as_object)
             .map(|obj| {
                 obj.iter()

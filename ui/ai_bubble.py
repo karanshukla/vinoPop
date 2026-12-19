@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from platform_backend import get_backend
-from ui.gui_bridge import find_gui_binary, gui_env
+from ui.gui_bridge import find_gui_binary, gui_env, reap
 
 log = logging.getLogger("vinopop.ai_bubble")
 
@@ -76,7 +76,6 @@ class ResultBubble:
                 cmd,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
                 text=True,
                 bufsize=1,
                 env=gui_env(floating=True),
@@ -139,6 +138,7 @@ class ResultBubble:
                 self._on_lang_change(code, self)
             elif kind == "closed":
                 break
+        reap(proc)
 
     def for_run(self) -> _RunSink:
         return _RunSink(self, self._generation)

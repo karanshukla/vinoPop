@@ -70,6 +70,46 @@ def _spot_over_selection(rect: tuple[int, int, int, int], w: int, h: int) -> tup
     return int(max(_EDGE_MARGIN, x)), int(max(_EDGE_MARGIN, y))
 
 
+_FORCE_ALL_MODIFIERS = {"shift": 1 << 0, "ctrl": 1 << 2, "alt": 1 << 3, "super": 1 << 6}
+
+
+def _force_all_held() -> bool:
+    """Whether the popup_force_all_modifier key is held as the popup opens,
+    read from X's live modifier mask (pinned by
+    `tests/test_popup_plugins.py::test_holding_the_force_all_modifier_offers_every_match`)."""
+    mod_name = str(get_settings().get("popup_force_all_modifier") or "").strip().lower()
+    bit = _FORCE_ALL_MODIFIERS.get(mod_name)
+    if bit is None:
+        return False
+    try:
+        from Xlib import display as xdisplay
+
+        dpy = xdisplay.Display()
+    except Exception:
+        return False
+    try:
+        return bool(dpy.screen().root.query_pointer().mask & bit)
+    except Exception:
+        return False
+    finally:
+        dpy.close()
+
+
+def _plugins_for(text: str, ctype: ContentType, editable: bool) -> list[Plugin]:
+    """The plugins to offer, in the user's order. Holding the force-all
+    modifier skips the classifier for a selection it got wrong; a read-only
+    field gets no plugin that edits it (pinned by
+    `tests/test_popup_plugins.py::test_a_read_only_field_gets_no_editing_plugin`)."""
+    if _force_all_held():
+        plugins = [p for p in plugin_loader.all_plugins() if p.matches(text)]
+        plugins = plugin_loader.in_user_order(plugins)
+    else:
+        plugins = plugin_loader.for_content_type(ctype, text)
+    if not editable:
+        plugins = [p for p in plugins if not p.requires_editable]
+    return plugins
+
+
 class _PopupVisibilityProxy:
     """Minimal compatibility shim for `popup.win.get_visible()`."""
 
@@ -203,9 +243,9 @@ class PopupWindow:
         via_hotkey: bool = False,
     ) -> None:
         settings = get_settings()
-        plugins = plugin_loader.for_content_type(ctype, text, editable=editable)
-        plugins = plugin_loader.in_user_order(plugins)
+        plugins = _plugins_for(text, ctype, editable)
         if not plugins:
+            log.info("[popup] no plugins for %s (editable=%s)", ctype.value, editable)
             self.hide()
             return
 
@@ -214,8 +254,8 @@ class PopupWindow:
         self._handlers = {}
         buttons: list[dict[str, str]] = []
 
-        for plugin in plugins:
-            pid = plugin.id
+        for idx, plugin in enumerate(plugins):
+            pid = f"plugin-{idx}"
             buttons.append(
                 {
                     "id": pid,

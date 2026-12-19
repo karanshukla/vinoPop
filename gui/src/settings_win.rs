@@ -285,17 +285,8 @@ impl SettingsWindow {
         let win_w = ctx.content_rect().width();
         let wide = win_w >= widgets::SIDEBAR_FROM;
 
+        let app_title_bar = self.chrome.app_title_bar;
         if wide {
-            if self.chrome.app_title_bar {
-                window::bar(
-                    ui,
-                    widgets::page_inset(win_w),
-                    |ui| {
-                        widgets::window_title(ui, "vinoPop Settings", p.text);
-                    },
-                    |_ui| {},
-                );
-            }
             egui::Panel::left("settings_sidebar")
                 .exact_size(widgets::sidebar_width(win_w))
                 .resizable(false)
@@ -307,6 +298,15 @@ impl SettingsWindow {
                         "vinoPop",
                         "Actions for selected text",
                     );
+                    if app_title_bar {
+                        let clip = ui.clip_rect();
+                        let brand_bottom = ui.min_rect().bottom();
+                        window::drag(
+                            ui,
+                            egui::Rect::from_x_y_ranges(clip.x_range(), clip.top()..=brand_bottom),
+                            "brand",
+                        );
+                    }
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         a11y::tab_list(ui, "Settings sections");
@@ -358,6 +358,19 @@ impl SettingsWindow {
                 });
         }
 
+        let bar = wide && app_title_bar;
+        if bar {
+            let title = self.page.title();
+            window::bar(
+                ui,
+                widgets::page_inset(win_w),
+                |ui| {
+                    widgets::title(ui, title);
+                },
+                |_ui| {},
+            );
+        }
+
         let inset = if wide {
             widgets::page_inset(win_w)
         } else {
@@ -366,13 +379,21 @@ impl SettingsWindow {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(p.bg).inner_margin(egui::Margin {
                 left: inset as i8,
-                top: 20,
+                top: if bar {
+                    2
+                } else if wide {
+                    20
+                } else {
+                    12
+                },
                 right: 0,
                 bottom: 0,
             }))
             .show(ui, |ui| {
                 widgets::page_scroll(ui, self.page.title(), self.page.max_width(), |ui| {
-                    widgets::title(ui, self.page.title());
+                    if !bar {
+                        widgets::title(ui, self.page.title());
+                    }
                     if let Some((tone, msg)) = self.status_toast.clone() {
                         widgets::banner(ui, tone, &msg, |ui| {
                             if ui.add(Button::secondary("Dismiss").small()).clicked() {
