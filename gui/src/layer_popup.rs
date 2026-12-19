@@ -159,10 +159,7 @@ impl Backend {
             if state.dirty || Instant::now() >= next_frame || !state.events.is_empty() {
                 state.dirty = false;
                 let frame = state.frame(&ctx, &mut app, &qh, &mut gl)?;
-                if frame.close {
-                    return Ok(());
-                }
-                if frame.hidden {
+                if frame.hidden || frame.close {
                     // The click's action types into whatever has the keyboard:
                     // send it only once the compositor has dropped the bar.
                     queue
@@ -170,6 +167,9 @@ impl Backend {
                         .map_err(|e| format!("Wayland roundtrip: {e}"))?;
                 }
                 app.release_events();
+                if frame.close {
+                    return Ok(());
+                }
                 next_frame = Instant::now() + frame.repaint_after.min(IDLE_WAIT);
             }
             conn.flush().map_err(|e| format!("Wayland flush: {e}"))?;

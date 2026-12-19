@@ -92,6 +92,7 @@ class ResultBubble:
             )
         except OSError as exc:
             log.error("failed to launch vinopop-gui ai-bubble: %s", exc)
+            self._closed = True
             return
 
         self._send(

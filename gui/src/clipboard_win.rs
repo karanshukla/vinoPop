@@ -145,10 +145,10 @@ impl ClipboardWindow {
         self.chrome.sync_on_focus(&ctx);
         let p = theme::palette(&ctx);
 
-        let (esc, tab_key, up_key, down_key, enter_key) = ctx.input(|i| {
+        let (esc, ctrl_tab, up_key, down_key, enter_key) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::Escape),
-                i.key_pressed(egui::Key::Tab),
+                i.key_pressed(egui::Key::Tab) && i.modifiers.ctrl,
                 i.key_pressed(egui::Key::ArrowUp),
                 i.key_pressed(egui::Key::ArrowDown),
                 i.key_pressed(egui::Key::Enter),
@@ -156,17 +156,25 @@ impl ClipboardWindow {
         });
 
         if esc {
+            if self.editor.is_some() {
+                self.editor = None;
+                return;
+            }
             if self.show_guide {
                 self.show_guide = false;
                 return;
             }
-            if self.editor.is_none() {
-                self.finish(&ctx, ClipboardAction::Cancel);
+            if !self.search.is_empty() {
+                self.search.clear();
+                self.selected_idx = 0;
                 return;
             }
+            self.finish(&ctx, ClipboardAction::Cancel);
+            return;
         }
         let modal_open = self.editor.is_some() || self.show_guide;
-        if tab_key && !modal_open {
+        let list_keys_active = !modal_open && ctx.memory(|m| m.focused().is_none());
+        if ctrl_tab && !modal_open {
             self.tab = match self.tab {
                 ClipboardTab::Recent => ClipboardTab::Snippets,
                 ClipboardTab::Snippets => ClipboardTab::Recent,
@@ -178,6 +186,9 @@ impl ClipboardWindow {
         egui::Panel::top("clipboard_header")
             .frame(widgets::header_frame(hdr, p))
             .show(ui, |ui| {
+                if self.chrome.app_title_bar {
+                    window::drag(ui, ui.clip_rect(), "header");
+                }
                 ui.horizontal(|ui| {
                     logo::pop(ui, 20.0);
                     ui.add_space(6.0);
@@ -272,7 +283,10 @@ impl ClipboardWindow {
                             if up_key && self.selected_idx > 0 {
                                 self.selected_idx -= 1;
                             }
-                            if enter_key && let Some(item) = filtered.get(self.selected_idx) {
+                            if enter_key
+                                && list_keys_active
+                                && let Some(item) = filtered.get(self.selected_idx)
+                            {
                                 action_to_emit = Some(ClipboardAction::PasteHistory {
                                     id: item.id.clone(),
                                 });
@@ -358,7 +372,10 @@ impl ClipboardWindow {
                             if up_key && self.selected_idx > 0 {
                                 self.selected_idx -= 1;
                             }
-                            if enter_key && let Some(item) = filtered.get(self.selected_idx) {
+                            if enter_key
+                                && list_keys_active
+                                && let Some(item) = filtered.get(self.selected_idx)
+                            {
                                 action_to_emit = Some(ClipboardAction::PasteSnippet {
                                     id: item.id.clone(),
                                 });

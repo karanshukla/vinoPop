@@ -258,7 +258,14 @@ impl SettingsWindow {
                     if modifiers.command && !modifiers.ctrl {
                         parts.push("super".to_owned());
                     }
-                    parts.push(egui_key_to_hotkey_name(*key));
+                    let key_name = egui_key_to_hotkey_name(*key);
+                    let is_fn_key = key_name.starts_with('f')
+                        && key_name.len() > 1
+                        && key_name[1..].chars().all(|c| c.is_ascii_digit());
+                    if parts.is_empty() && !is_fn_key {
+                        continue;
+                    }
+                    parts.push(key_name);
                     return Some(Some(parts.join("+")));
                 }
             }
@@ -1055,6 +1062,9 @@ impl SettingsWindow {
                                         .clicked()
                                     {
                                         let _ = fs::remove_dir_all(data_dir().join("models"));
+                                        let _ = fs::remove_dir_all(
+                                            crate::state::cache_dir().join("ov-cache/llm"),
+                                        );
                                         self.confirm_delete_models = false;
                                         self.models_size_label =
                                             "No offline AI models downloaded.".to_owned();
@@ -1305,9 +1315,14 @@ fn egui_key_to_hotkey_name(key: egui::Key) -> String {
         egui::Key::Enter => "return".to_owned(),
         egui::Key::OpenBracket => "bracketleft".to_owned(),
         egui::Key::CloseBracket => "bracketright".to_owned(),
+        egui::Key::OpenCurlyBracket => "braceleft".to_owned(),
+        egui::Key::CloseCurlyBracket => "braceright".to_owned(),
         egui::Key::Backtick => "grave".to_owned(),
         egui::Key::Quote => "apostrophe".to_owned(),
         egui::Key::Equals => "equal".to_owned(),
+        egui::Key::Pipe => "bar".to_owned(),
+        egui::Key::Questionmark => "question".to_owned(),
+        egui::Key::Exclamationmark => "exclam".to_owned(),
         _ => format!("{key:?}").to_ascii_lowercase(),
     }
 }

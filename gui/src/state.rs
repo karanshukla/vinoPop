@@ -321,6 +321,8 @@ pub fn map_action_glyph(name: &str) -> ActionGlyph {
         "mark-location" | "vinopop-maps" => ActionGlyph::Icon(Icon::MapPin),
         "accessories-dictionary" => ActionGlyph::Icon(Icon::Book),
         "package-x-generic" | "vinopop-package" => ActionGlyph::Icon(Icon::Package),
+        "vinopop-npm" => ActionGlyph::Badge("npm"),
+        "vinopop-pypi" => ActionGlyph::Badge("Py"),
         "vinopop-google" => ActionGlyph::Badge("G"),
         "vinopop-wikipedia" => ActionGlyph::Badge("W"),
         "vinopop-youtube" => ActionGlyph::Badge("YT"),

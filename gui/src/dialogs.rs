@@ -79,7 +79,8 @@ impl ConfirmRunApp {
             return;
         }
         let single_line = !self.command.contains('\n');
-        if ctrl_enter || (plain_enter && !self.editing && single_line) {
+        let no_focus = ctx.memory(|m| m.focused().is_none());
+        if ctrl_enter || (plain_enter && !self.editing && single_line && no_focus) {
             let cmd = self.command.clone();
             self.finish(&ctx, ConfirmRunOutput::Run { command: cmd });
             return;
@@ -377,12 +378,25 @@ impl LargeTypeApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(egui::Color32::from_rgba_unmultiplied(12, 13, 16, 232)))
             .show(ui, |ui| {
+                let len = self.text.chars().count();
+                let font_size = if len <= 18 {
+                    84.0
+                } else if len <= 45 {
+                    60.0
+                } else if len <= 120 {
+                    40.0
+                } else {
+                    28.0
+                };
                 ui.centered_and_justified(|ui| {
-                    ui.label(
-                        egui::RichText::new(&self.text)
-                            .size(84.0)
-                            .strong()
-                            .color(egui::Color32::WHITE),
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&self.text)
+                                .size(font_size)
+                                .strong()
+                                .color(egui::Color32::WHITE),
+                        )
+                        .wrap(),
                     );
                 });
             });
@@ -611,8 +625,13 @@ impl OcrSelectApp {
                         egui::Stroke::new(2.0, p.accent),
                         egui::StrokeKind::Outside,
                     );
-                    if resp.drag_stopped() && sel.width() >= 4.0 && sel.height() >= 4.0 {
-                        self.emit_rect(&ctx, sel, rect);
+                    if resp.drag_stopped() {
+                        if sel.width() >= 4.0 && sel.height() >= 4.0 {
+                            self.emit_rect(&ctx, sel, rect);
+                        } else {
+                            self.drag_start = None;
+                            self.drag_end = None;
+                        }
                     }
                 } else {
                     let hint = "Drag to capture text · Enter for full screen · Esc to cancel";

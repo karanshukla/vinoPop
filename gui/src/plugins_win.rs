@@ -250,6 +250,7 @@ impl PluginManagerWindow {
         let saved = self.store.get_string_list("plugin_order");
         let mut known: Vec<String> = vec![
             "copy".to_owned(),
+            "pin-as-snippet".to_owned(),
             "open-url".to_owned(),
             "compose-email".to_owned(),
             "open-path".to_owned(),
@@ -282,10 +283,16 @@ impl PluginManagerWindow {
     }
 
     fn save_and_reload(&mut self) {
-        if let Err(err) = self.store.save() {
+        let disabled = self.store.get_string_list("disabled_plugins");
+        let order = self.store.get_string_list("plugin_order");
+        let mut latest = SettingsStore::load();
+        latest.set_string_list("disabled_plugins", &disabled);
+        latest.set_string_list("plugin_order", &order);
+        if let Err(err) = latest.save() {
             self.toast = Some((Tone::Error, format!("Could not save settings: {err}")));
             return;
         }
+        self.store = latest;
         trigger_daemon("reload-plugins");
     }
 
@@ -871,7 +878,7 @@ impl PluginManagerWindow {
                         );
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
-                            for ph in ["{text}", "{text_url}", "{text_upper}", "{text_lower}", "{text_trimmed}"] {
+                            for ph in ["{text}", "{text_url}", "{text_upper}", "{text_lower}", "{text_strip}"] {
                                 if ui.add(Button::secondary(ph).small()).clicked() {
                                     wiz.recipe.action.template.push_str(ph);
                                 }
@@ -1028,7 +1035,8 @@ pub(crate) fn plugin_ids_in_source(source: &str, filename: &str) -> Vec<String> 
     let mut rest = source;
     while let Some(pos) = rest.find("Plugin(") {
         rest = &rest[pos + "Plugin(".len()..];
-        let window = &rest[..rest.len().min(256)];
+        let limit = rest.floor_char_boundary(rest.len().min(256));
+        let window = &rest[..limit];
         for pat in ["name=\"", "name='"] {
             if let Some(n_pos) = window.find(pat) {
                 let quote = pat.as_bytes()[pat.len() - 1] as char;

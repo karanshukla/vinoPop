@@ -133,7 +133,12 @@ impl BubbleState {
                 self.busy = true;
             }
             BubbleCommand::Warn { text } => {
-                self.warning = if text.is_empty() { None } else { Some(text) };
+                if text.is_empty() {
+                    self.warning = None;
+                } else {
+                    self.warning = Some(text);
+                    self.can_replace = false;
+                }
             }
             BubbleCommand::Done { text, error } => {
                 self.busy = false;
@@ -146,6 +151,7 @@ impl BubbleState {
                 }
                 if let Some(err) = error {
                     self.warning = Some(err);
+                    self.can_replace = false;
                 }
             }
             BubbleCommand::Reset { status } => {

@@ -95,6 +95,9 @@ _FALLBACKS = {
     # Dropped from Breeze 6.31
     "emoji-people-symbolic": ("face-smile-big-symbolic",),
     "view-list-symbolic": ("view-list-details-symbolic", "format-justify-left-symbolic"),
+    # Distinct package registry badges rendered by VinoUI
+    "vinopop-npm": ("folder-symbolic",),
+    "vinopop-pypi": ("folder-symbolic",),
 }
 
 

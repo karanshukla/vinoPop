@@ -701,18 +701,21 @@ class App:
             self._bound_hotkey = ""
             if new_hotkey:
                 self._start_hotkey()
-        if new_clip != self._bound_clipboard_hotkey or polling_changed:
+        clip_enabled = bool(self.settings.get("clipboard_history_enabled", True))
+        want_clip = new_clip if clip_enabled else ""
+        if want_clip != self._bound_clipboard_hotkey or (want_clip and polling_changed):
             log.info(
-                "clipboard hotkey: %r → %r (polling=%s) - rebinding",
+                "clipboard hotkey: %r → %r (enabled=%s, polling=%s) - rebinding",
                 self._bound_clipboard_hotkey,
-                new_clip,
+                want_clip,
+                clip_enabled,
                 new_polling,
             )
             if self.clipboard_hotkey is not None:
                 self.clipboard_hotkey.stop()
                 self.clipboard_hotkey = None
             self._bound_clipboard_hotkey = ""
-            if new_clip:
+            if want_clip:
                 self._start_clipboard_hotkey()
         new_ocr = (self.settings.get("ocr_hotkey") or "").strip()
         if (
@@ -974,6 +977,8 @@ def main(argv: list[str] | None = None) -> int:
             app.tray.stop()
         logging.shutdown()
         _exec_again(entry_point)
+    if app.tray is not None:
+        app.tray.shutdown()
     return 0
 
 

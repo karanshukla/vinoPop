@@ -1,4 +1,4 @@
-# vinopop-plugin-version: 7
+# vinopop-plugin-version: 8
 """Clipboard history + snippets picker.
 
 Two backing stores:
@@ -1787,6 +1787,15 @@ def _paste_into_window(entry: Entry, target_window: str | None, cursor_left: int
     `tests/test_clipboard_paste.py::test_several_lines_are_pasted_so_a_shell_does_not_run_each`,
     `tests/test_clipboard_paste.py::test_control_chars_fall_back_to_clipboard_paste`)."""
     if not (target_window and _x_can_inject()):
+        if _is_wayland():
+            try:
+                from platform_backend import get_backend
+
+                time.sleep(_FOCUS_WAIT)
+                get_backend().paste()
+                return
+            except Exception as exc:  # noqa: BLE001
+                _log.warning("[clipboard.paste] wayland fallback failed: %s", exc)
         _log.warning("[clipboard.paste] skipped - no target, or no XTEST")
         return
     paste_key = _paste_keystroke_for_window(target_window)
@@ -2086,8 +2095,8 @@ def _picker_payload(initial_tab: str = "recent") -> dict:
         snips = [
             {
                 "id": s.id,
-                "name": s.name or s.text[:40],
-                "body": s.text,
+                "name": s.name or ("[Image]" if s.kind == "image" else s.text[:40]),
+                "body": "[Image]" if s.kind == "image" else s.text,
                 "trigger": s.trigger,
                 "category": s.category,
             }
@@ -2111,7 +2120,9 @@ def _handle_picker_action(res: dict, target_window: str | None) -> None:
         if snip is not None:
             _bump_usage(snip.id)
             if snip.kind == "text" and not snip.literal:
-                rendered, cursor_left, cancelled = render_placeholders(snip.text)
+                rendered, cursor_left, cancelled = render_placeholders(
+                    snip.text, lambda fields: {f: "" for f in fields}
+                )
                 if cancelled:
                     return
                 temp = Entry(

@@ -31,7 +31,7 @@ Usage:
   vinopop-gui confirm-run
   vinopop-gui pin-snippet
   vinopop-gui large-type [TEXT]
-  vinopop-gui ocr-select --image <PATH>
+  vinopop-gui ocr-select --image <PATH> [--output <PATH>]
   vinopop-gui --version
 ";
 
@@ -375,7 +375,8 @@ mod tests {
             ("strip-html", "text-html-symbolic"),
             ("google-maps", "mark-location-symbolic"),
             ("mdn-docs", "accessories-dictionary-symbolic"),
-            ("package-lookup", "package-x-generic-symbolic"),
+            ("npm-lookup", "vinopop-npm"),
+            ("pypi-lookup", "vinopop-pypi"),
             ("google-search", "vinopop-google"),
             ("wikipedia", "vinopop-wikipedia"),
             ("youtube", "vinopop-youtube"),

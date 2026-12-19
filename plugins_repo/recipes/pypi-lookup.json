@@ -1,8 +1,8 @@
 {
   "name": "pypi-lookup",
-  "version": 1,
+  "version": 2,
   "tooltip": "PyPI package",
-  "icon": "package-x-generic-symbolic",
+  "icon": "vinopop-pypi",
   "content_types": ["plain_text"],
   "priority": 68,
   "action": {
