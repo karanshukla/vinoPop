@@ -327,4 +327,95 @@ mod tests {
             vec!["qr_code".to_owned()]
         );
     }
+
+    #[test]
+    fn every_vinopop_action_has_a_unique_glyph() {
+        use crate::state::{ActionGlyph, map_action_glyph};
+        use std::collections::HashMap;
+
+        let actions = [
+            ("copy", "edit-copy-symbolic"),
+            ("cut", "edit-cut-symbolic"),
+            ("paste", "edit-paste-symbolic"),
+            ("paste-and-enter", "go-jump-symbolic"),
+            ("select-all", "edit-select-all-symbolic"),
+            ("backspace", "edit-clear-symbolic"),
+            ("clipboard-history", "vinopop-clipboard-symbolic"),
+            ("format-bold", "format-text-bold-symbolic"),
+            ("format-italic", "format-text-italic-symbolic"),
+            ("format-underline", "format-text-underline-symbolic"),
+            ("remove-diacritics", "format-text-strikethrough-symbolic"),
+            ("trim-lines", "format-justify-left-symbolic"),
+            ("ai-summarize", "view-list-symbolic"),
+            ("ai-rewrite", "document-edit-symbolic"),
+            ("ai-explain", "dialog-question-symbolic"),
+            ("translate", "preferences-desktop-locale-symbolic"),
+            ("speak", "vinopop-vinospeak-symbolic"),
+            ("pin-snippet", "non-starred-symbolic"),
+            ("run-terminal", "utilities-terminal-symbolic"),
+            ("open-url", "web-browser-symbolic"),
+            ("compose-email", "mail-send-symbolic"),
+            ("open-path", "folder-open-symbolic"),
+            ("web-search", "system-search-symbolic"),
+            ("large-type", "zoom-in-symbolic"),
+            ("qr-code", "vinopop-qr-symbolic"),
+            ("calculator", "vinopop-calculator-symbolic"),
+            ("json-format", "vinopop-json-symbolic"),
+            ("wordcount", "vinopop-wordcount-symbolic"),
+            ("color-convert", "color-select-symbolic"),
+            ("timestamp-convert", "alarm-symbolic"),
+            ("sort-lines", "view-sort-ascending-symbolic"),
+            ("reverse-text", "object-flip-horizontal-symbolic"),
+            ("swap-case", "object-flip-vertical-symbolic"),
+            ("dedupe-lines", "edit-clear-all-symbolic"),
+            ("strip-html", "text-html-symbolic"),
+            ("google-maps", "mark-location-symbolic"),
+            ("mdn-docs", "accessories-dictionary-symbolic"),
+            ("package-lookup", "package-x-generic-symbolic"),
+            ("google-search", "vinopop-google"),
+            ("wikipedia", "vinopop-wikipedia"),
+            ("youtube", "vinopop-youtube"),
+            ("github-search", "applications-development-symbolic"),
+            ("stack-overflow", "help-faq-symbolic"),
+            ("upper-case", "vinopop-case-upper-symbolic"),
+            ("lower-case", "vinopop-case-lower-symbolic"),
+            ("title-case", "vinopop-case-title-symbolic"),
+            ("slugify", "vinopop-slugify-symbolic"),
+            ("base64-encode", "vinopop-base64-encode-symbolic"),
+            ("base64-decode", "vinopop-base64-decode-symbolic"),
+            ("url-encode", "vinopop-url-encode-symbolic"),
+            ("url-decode", "vinopop-url-decode-symbolic"),
+            ("html-encode", "vinopop-html-encode-symbolic"),
+            ("html-decode", "vinopop-html-decode-symbolic"),
+            ("ascii-only", "font-x-generic-symbolic"),
+            ("jwt-decode", "dialog-password-symbolic"),
+            ("md5", "security-medium-symbolic"),
+            ("sha256", "security-high-symbolic"),
+        ];
+
+        let mut seen: HashMap<ActionGlyph, &str> = HashMap::new();
+        for (action, icon_name) in actions {
+            let glyph = map_action_glyph(icon_name);
+            if let Some(prev) = seen.insert(glyph, action) {
+                panic!("duplicate glyph {glyph:?} shared by '{prev}' and '{action}' ({icon_name})");
+            }
+        }
+    }
+
+    #[test]
+    fn every_picker_icon_is_unique() {
+        use crate::state::{PICKER_ICONS, map_icon_name};
+        use std::collections::HashMap;
+        use vino_ui::icons::Icon;
+
+        let mut seen: HashMap<Icon, &str> = HashMap::new();
+        for (icon_name, label) in PICKER_ICONS {
+            let icon = map_icon_name(icon_name);
+            if let Some(prev) = seen.insert(icon, label) {
+                panic!(
+                    "duplicate picker icon {icon:?} shared by '{prev}' and '{label}' ({icon_name})"
+                );
+            }
+        }
+    }
 }

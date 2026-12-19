@@ -14,7 +14,7 @@ use vino_ui::eframe::{self, egui};
 use vino_ui::icons::{self, Icon};
 use vino_ui::theme;
 
-use crate::state::{APP_ID, SettingsStore, map_icon_name};
+use crate::state::{APP_ID, SettingsStore};
 use crate::window_chrome::{floating_options, install_theme};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -421,7 +421,7 @@ fn draw_popup_button(
     selected: bool,
     p: &theme::Palette,
 ) -> bool {
-    let icon = map_icon_name(&spec.icon);
+    let glyph = crate::state::map_action_glyph(&spec.icon);
     let pad = egui::vec2(6.0, 5.0);
     let desired = if text_labels {
         egui::vec2(icon_size + 72.0, icon_size + pad.y * 2.0)
@@ -458,7 +458,25 @@ fn draw_popup_button(
         ),
         egui::vec2(icon_size, icon_size),
     );
-    icons::paint(ui.painter(), icon_rect, icon, p.text);
+    match glyph {
+        crate::state::ActionGlyph::Icon(icon) => {
+            icons::paint(ui.painter(), icon_rect, icon, p.text);
+        }
+        crate::state::ActionGlyph::Badge(code) => {
+            let font_size = if code.len() >= 3 {
+                (icon_size * 0.42).max(9.0)
+            } else {
+                (icon_size * 0.54).max(10.5)
+            };
+            ui.painter().text(
+                icon_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                code,
+                egui::FontId::new(font_size, theme::semibold()),
+                p.text,
+            );
+        }
+    }
     if text_labels {
         ui.painter().text(
             egui::pos2(icon_rect.right() + 5.0, rect.center().y),

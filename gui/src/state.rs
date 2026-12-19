@@ -241,85 +241,141 @@ impl SettingsStore {
     }
 }
 
-/// Map a freedesktop/vinoPop icon name to the closest VinoUI stroke [`Icon`].
-pub fn map_icon_name(name: &str) -> Icon {
+/// Visual glyph painted on a popup action button: either a VinoUI stroke [`Icon`]
+/// or a compact text monogram (for paired codecs, case transforms, hashes, and brands).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ActionGlyph {
+    Icon(Icon),
+    Badge(&'static str),
+}
+
+/// Map a freedesktop/vinoPop icon name to a distinct [`ActionGlyph`] with zero
+/// collisions across all built-in actions, plugins, and bundled recipes.
+pub fn map_action_glyph(name: &str) -> ActionGlyph {
     let n = name.trim().to_ascii_lowercase();
     let n = n.strip_suffix("-symbolic").unwrap_or(&n);
     match n {
-        "edit-copy" | "copy" => Icon::Copy,
-        "edit-paste" | "vinopop-clipboard" | "clipboard" => Icon::Clipboard,
-        "edit-cut" | "edit-clear" | "edit-delete" | "user-trash" | "trash" => Icon::Trash,
-        "edit-select-all" | "view-list" => Icon::Sessions,
-        "edit-find"
-        | "system-search"
-        | "vinopop-google"
-        | "vinopop-wikipedia"
-        | "vinopop-stackoverflow"
-        | "vinopop-github"
-        | "vinopop-youtube"
-        | "search" => Icon::Search,
-        "preferences-desktop-locale"
-        | "vinopop-translate"
-        | "web-browser"
-        | "emblem-web"
-        | "vinopop-maps"
-        | "vinopop-url-encode"
-        | "vinopop-url-decode"
-        | "globe" => Icon::Globe,
-        "vinopop-vinospeak" | "audio-volume-high" | "audio-speakers" | "speaker" => Icon::Speaker,
-        "utilities-terminal" | "terminal" => Icon::Terminal,
-        "document-edit"
-        | "format-text-bold"
-        | "format-text-italic"
-        | "format-text-underline"
-        | "vinopop-case-upper"
-        | "vinopop-case-lower"
-        | "vinopop-case-title"
-        | "vinopop-slugify"
-        | "edit" => Icon::Edit,
-        "pin" | "view-pin" | "bookmark-new" | "starred" => Icon::Pin,
-        "folder" | "folder-open" | "system-file-manager" => Icon::Folder,
-        "text-x-generic" | "document-new" | "vinopop-json" | "vinopop-wordcount" => Icon::FileText,
-        "image-x-generic" | "camera-photo" | "vinopop-qr" => Icon::Image,
-        "accessories-calculator"
-        | "vinopop-calculator"
-        | "vinopop-base64-encode"
-        | "vinopop-base64-decode"
-        | "vinopop-html-encode"
-        | "vinopop-html-decode"
-        | "vinopop-package" => Icon::Sliders,
-        "mail-unread" | "mail-send" | "mail-message-new" => Icon::FileText,
-        "zoom-in" | "preferences-desktop-font" => Icon::Captions,
-        "dialog-information" | "help-about" => Icon::Info,
-        "dialog-warning" => Icon::Warning,
-        "preferences-system" | "emblem-system" => Icon::Settings,
-        "application-x-executable" | "media-playback-start" | "go-jump" => Icon::Play,
-        "pan-down" | "go-down" => Icon::ChevronDown,
-        "go-up" => Icon::ArrowUp,
-        "list-add" | "add" => Icon::Plus,
-        "window-close" | "process-stop" => Icon::Close,
-        "security-high" | "channel-secure" => Icon::Lock,
-        "input-keyboard" => Icon::Keyboard,
-        "filter" => Icon::Filter,
-        "sparkles" | "ai" => Icon::Sparkles,
-        _ if n.contains("search") || n.contains("find") => Icon::Search,
-        _ if n.contains("copy") => Icon::Copy,
-        _ if n.contains("paste") || n.contains("clip") => Icon::Clipboard,
-        _ if n.contains("trash") || n.contains("delete") => Icon::Trash,
-        _ if n.contains("term") || n.contains("shell") => Icon::Terminal,
-        _ if n.contains("speak") || n.contains("audio") || n.contains("sound") => Icon::Speaker,
-        _ if n.contains("web")
-            || n.contains("url")
-            || n.contains("globe")
-            || n.contains("lang") =>
-        {
-            Icon::Globe
+        // Core & editing actions (every action has a unique icon)
+        "edit-copy" | "copy" => ActionGlyph::Icon(Icon::Copy),
+        "edit-cut" | "cut" => ActionGlyph::Icon(Icon::Scissors),
+        "edit-paste" | "paste" => ActionGlyph::Icon(Icon::Paste),
+        "go-jump" => ActionGlyph::Icon(Icon::ReturnKey),
+        "edit-select-all" => ActionGlyph::Icon(Icon::SelectAll),
+        "edit-clear" => ActionGlyph::Icon(Icon::Backspace),
+        "edit-delete" | "user-trash" | "trash" => ActionGlyph::Icon(Icon::Trash),
+        "vinopop-clipboard" | "clipboard" => ActionGlyph::Icon(Icon::Clipboard),
+
+        // Rich-text formatting
+        "format-text-bold" => ActionGlyph::Icon(Icon::Bold),
+        "format-text-italic" => ActionGlyph::Icon(Icon::Italic),
+        "format-text-underline" => ActionGlyph::Icon(Icon::Underline),
+        "format-text-strikethrough" => ActionGlyph::Icon(Icon::Strikethrough),
+        "format-justify-left" => ActionGlyph::Icon(Icon::AlignLeft),
+
+        // Offline AI & speech
+        "view-list" => ActionGlyph::Icon(Icon::List),
+        "document-edit" | "edit" => ActionGlyph::Icon(Icon::Edit),
+        "dialog-question" => ActionGlyph::Icon(Icon::Help),
+        "preferences-desktop-locale" | "vinopop-translate" | "translate" => {
+            ActionGlyph::Icon(Icon::Translate)
         }
-        _ if n.contains("edit") || n.contains("text") => Icon::Edit,
-        _ if n.contains("folder") || n.contains("dir") => Icon::Folder,
-        _ if n.contains("pin") || n.contains("star") || n.contains("book") => Icon::Pin,
-        _ if n.contains("ai") || n.contains("spark") || n.contains("magic") => Icon::Sparkles,
-        _ => Icon::Sparkles,
+        "vinopop-vinospeak" | "audio-volume-high" | "audio-speakers" | "speaker" => {
+            ActionGlyph::Icon(Icon::Speaker)
+        }
+
+        // Core desktop & system actions
+        "pin" | "view-pin" | "bookmark-new" | "starred" | "non-starred" => {
+            ActionGlyph::Icon(Icon::Pin)
+        }
+        "utilities-terminal" | "terminal" => ActionGlyph::Icon(Icon::Terminal),
+        "web-browser" | "emblem-web" | "globe" => ActionGlyph::Icon(Icon::Globe),
+        "mail-unread" | "mail-send" | "mail-message-new" => ActionGlyph::Icon(Icon::Mail),
+        "folder" | "folder-open" | "system-file-manager" => ActionGlyph::Icon(Icon::Folder),
+        "edit-find" | "system-search" | "search" => ActionGlyph::Icon(Icon::Search),
+        "zoom-in" | "preferences-desktop-font" => ActionGlyph::Icon(Icon::ZoomIn),
+
+        // Utility plugins
+        "vinopop-qr" => ActionGlyph::Icon(Icon::QrCode),
+        "accessories-calculator" | "vinopop-calculator" => ActionGlyph::Icon(Icon::Calculator),
+        "vinopop-json" => ActionGlyph::Icon(Icon::Braces),
+        "vinopop-wordcount" => ActionGlyph::Icon(Icon::Hash),
+        "color-select" => ActionGlyph::Icon(Icon::Palette),
+        "alarm" => ActionGlyph::Icon(Icon::Clock),
+        "view-sort-ascending" => ActionGlyph::Icon(Icon::SortAsc),
+        "object-flip-horizontal" => ActionGlyph::Icon(Icon::FlipH),
+        "object-flip-vertical" => ActionGlyph::Icon(Icon::FlipV),
+        "edit-clear-all" => ActionGlyph::Icon(Icon::Filter),
+        "text-html" => ActionGlyph::Icon(Icon::Code),
+
+        // Bundled recipes
+        "mark-location" | "vinopop-maps" => ActionGlyph::Icon(Icon::MapPin),
+        "accessories-dictionary" => ActionGlyph::Icon(Icon::Book),
+        "package-x-generic" | "vinopop-package" => ActionGlyph::Icon(Icon::Package),
+        "vinopop-google" => ActionGlyph::Badge("G"),
+        "vinopop-wikipedia" => ActionGlyph::Badge("W"),
+        "vinopop-youtube" => ActionGlyph::Badge("YT"),
+        "applications-development" | "vinopop-github" => ActionGlyph::Badge("GH"),
+        "help-faq" | "vinopop-stackoverflow" => ActionGlyph::Badge("SO"),
+
+        // Case conversion, codecs, and hashes (distinct monograms)
+        "vinopop-case-upper" => ActionGlyph::Badge("AA"),
+        "vinopop-case-lower" => ActionGlyph::Badge("aa"),
+        "vinopop-case-title" => ActionGlyph::Badge("Aa"),
+        "vinopop-slugify" => ActionGlyph::Badge("a-b"),
+        "vinopop-base64-encode" => ActionGlyph::Badge("64+"),
+        "vinopop-base64-decode" => ActionGlyph::Badge("64-"),
+        "vinopop-url-encode" => ActionGlyph::Badge("%+"),
+        "vinopop-url-decode" => ActionGlyph::Badge("%-"),
+        "vinopop-html-encode" => ActionGlyph::Badge("&+"),
+        "vinopop-html-decode" => ActionGlyph::Badge("&-"),
+        "font-x-generic" => ActionGlyph::Badge("ABC"),
+        "dialog-password" => ActionGlyph::Badge("JWT"),
+        "security-medium" => ActionGlyph::Badge("MD5"),
+        "security-high" => ActionGlyph::Badge("256"),
+
+        // Generic / custom recipe icons
+        "text-x-generic" | "document-new" => ActionGlyph::Icon(Icon::FileText),
+        "image-x-generic" | "camera-photo" => ActionGlyph::Icon(Icon::Image),
+        "dialog-information" | "help-about" => ActionGlyph::Icon(Icon::Info),
+        "dialog-warning" => ActionGlyph::Icon(Icon::Warning),
+        "preferences-system" | "emblem-system" => ActionGlyph::Icon(Icon::Settings),
+        "application-x-executable" | "media-playback-start" => ActionGlyph::Icon(Icon::Play),
+        "pan-down" | "go-down" => ActionGlyph::Icon(Icon::ChevronDown),
+        "go-up" => ActionGlyph::Icon(Icon::ArrowUp),
+        "list-add" | "add" => ActionGlyph::Icon(Icon::Plus),
+        "window-close" | "process-stop" => ActionGlyph::Icon(Icon::Close),
+        "channel-secure" => ActionGlyph::Icon(Icon::Lock),
+        "input-keyboard" => ActionGlyph::Icon(Icon::Keyboard),
+        "filter" => ActionGlyph::Icon(Icon::Filter),
+        "link" => ActionGlyph::Icon(Icon::Link),
+        "sparkles" | "ai" => ActionGlyph::Icon(Icon::Sparkles),
+        _ if n.contains("search") || n.contains("find") => ActionGlyph::Icon(Icon::Search),
+        _ if n.contains("copy") => ActionGlyph::Icon(Icon::Copy),
+        _ if n.contains("cut") => ActionGlyph::Icon(Icon::Scissors),
+        _ if n.contains("paste") => ActionGlyph::Icon(Icon::Paste),
+        _ if n.contains("clip") => ActionGlyph::Icon(Icon::Clipboard),
+        _ if n.contains("trash") || n.contains("delete") => ActionGlyph::Icon(Icon::Trash),
+        _ if n.contains("term") || n.contains("shell") => ActionGlyph::Icon(Icon::Terminal),
+        _ if n.contains("speak") || n.contains("audio") || n.contains("sound") => {
+            ActionGlyph::Icon(Icon::Speaker)
+        }
+        _ if n.contains("web") || n.contains("url") || n.contains("globe") => {
+            ActionGlyph::Icon(Icon::Globe)
+        }
+        _ if n.contains("edit") || n.contains("text") => ActionGlyph::Icon(Icon::Edit),
+        _ if n.contains("folder") || n.contains("dir") => ActionGlyph::Icon(Icon::Folder),
+        _ if n.contains("pin") || n.contains("star") || n.contains("book") => {
+            ActionGlyph::Icon(Icon::Pin)
+        }
+        _ => ActionGlyph::Icon(Icon::Sparkles),
+    }
+}
+
+/// Map a freedesktop/vinoPop icon name to a VinoUI stroke [`Icon`] (for picker buttons).
+pub fn map_icon_name(name: &str) -> Icon {
+    match map_action_glyph(name) {
+        ActionGlyph::Icon(icon) => icon,
+        ActionGlyph::Badge(_) => Icon::Sparkles,
     }
 }
 
@@ -341,7 +397,7 @@ pub const PICKER_ICONS: &[(&str, &str)] = &[
     ("dialog-information-symbolic", "Notify / Info"),
     ("sparkles", "AI / Smart"),
     ("input-keyboard-symbolic", "Keyboard"),
-    ("security-high-symbolic", "Lock / Security"),
+    ("channel-secure-symbolic", "Lock / Security"),
     ("preferences-system-symbolic", "Settings"),
     ("media-playback-start-symbolic", "Run / Play"),
     ("filter", "Filter"),
