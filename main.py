@@ -747,6 +747,9 @@ class App:
             on_open_about=self.open_about,
             on_quit=self.quit,
             get_hide_after_minutes=lambda: self.settings.get_int("tray_idle_minutes"),
+            on_open_clipboard=self._on_clipboard_hotkey,
+            on_ocr=self._on_ocr_hotkey,
+            on_restart=self.restart,
         )
         loop.timeout_add(TRAY_POLL_MS, self._poll_tray)
 

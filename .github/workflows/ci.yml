@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 # The lint job and the test matrix use the dev group only, so they cover the
-# GTK-free modules and plugins on every Python. test-gtk runs the whole suite
-# on the runner's own python3 with the distro's PyGObject/GTK, the setup the
-# app supports (pyproject.toml).
+# core modules and plugins on every Python. test-desktop runs the whole suite
+# with the distro's desktop bindings (PyGObject GLib/Gio, dbus, PySide6), and
+# gui builds/tests the Rust VinoUI frontend (`gui/`).
 
 jobs:
   lint:
@@ -35,8 +35,7 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uv venv --python ${{ matrix.python-version }}
       - run: uv pip install --group dev
-      # No coverage here: without GTK about 50 tests skip, so the figure is
-      # lower and means less. test-gtk measures it.
+      # Coverage is measured in test-desktop where desktop bindings are installed.
       - run: .venv/bin/python -m pytest
 
   gui:

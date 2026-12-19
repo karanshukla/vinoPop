@@ -30,6 +30,7 @@ Usage:
   vinopop-gui about
   vinopop-gui confirm-run
   vinopop-gui pin-snippet
+  vinopop-gui ask-placeholders
   vinopop-gui large-type [TEXT]
   vinopop-gui ocr-select --image <PATH> [--output <PATH>]
   vinopop-gui --version
@@ -78,6 +79,7 @@ fn main() -> ExitCode {
         "onboarding" => onboarding_win::run(),
         "confirm-run" => dialogs::run_confirm_run(),
         "pin-snippet" => dialogs::run_pin_snippet(),
+        "ask-placeholders" => dialogs::run_ask_placeholders(),
         "large-type" => {
             let text = if args.len() > 1 {
                 Some(args[1..].join(" "))
@@ -490,5 +492,22 @@ mod tests {
         let saved = image::open(&crop).expect("cropped png should be written");
         assert_eq!(saved.width(), 64);
         assert_eq!(saved.height(), 48);
+    }
+
+    #[test]
+    fn ask_placeholders_submits_values() {
+        use crate::dialogs::AskPlaceholdersApp;
+        use vino_ui::eframe::egui;
+
+        let mut app = AskPlaceholdersApp::new(vec!["Name".into(), "Email".into()], "dark");
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(460.0, 240.0))
+            .build_ui(move |ui| {
+                theme::install(ui.ctx());
+                app.show(ui);
+            });
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
     }
 }

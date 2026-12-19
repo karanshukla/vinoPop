@@ -142,6 +142,9 @@ impl ConfirmRunApp {
                 });
             });
 
+        if self.chrome.app_title_bar {
+            window::edges(ui);
+        }
         if run_now {
             let cmd = self.command.clone();
             self.finish(&ctx, ConfirmRunOutput::Run { command: cmd });
@@ -152,6 +155,10 @@ impl ConfirmRunApp {
 }
 
 impl eframe::App for ConfirmRunApp {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        vino_ui::input::faster_touchpad(raw_input);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }
@@ -294,6 +301,9 @@ impl PinSnippetApp {
                 });
             });
 
+        if self.chrome.app_title_bar {
+            window::edges(ui);
+        }
         if pin_now {
             self.finish(
                 &ctx,
@@ -310,6 +320,10 @@ impl PinSnippetApp {
 }
 
 impl eframe::App for PinSnippetApp {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        vino_ui::input::faster_touchpad(raw_input);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }
@@ -557,7 +571,61 @@ impl OcrSelectApp {
         }
 
         let screen = ctx.content_rect();
-        if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+        let (k_enter, k_left, k_right, k_up, k_down, k_shift) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::ArrowLeft),
+                i.key_pressed(egui::Key::ArrowRight),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::ArrowDown),
+                i.modifiers.shift,
+            )
+        });
+        if k_left || k_right || k_up || k_down {
+            let step = 24.0;
+            let dx = if k_right {
+                step
+            } else if k_left {
+                -step
+            } else {
+                0.0
+            };
+            let dy = if k_down {
+                step
+            } else if k_up {
+                -step
+            } else {
+                0.0
+            };
+            let (a, b) = match (self.drag_start, self.drag_end) {
+                (Some(a), Some(b)) => {
+                    let r = egui::Rect::from_two_pos(a, b);
+                    (r.min, r.max)
+                }
+                _ => {
+                    let c = screen.center();
+                    (c - egui::vec2(120.0, 60.0), c + egui::vec2(120.0, 60.0))
+                }
+            };
+            let (new_a, new_b) = if k_shift {
+                (
+                    a,
+                    egui::pos2(
+                        (b.x + dx).clamp(a.x + 16.0, screen.max.x),
+                        (b.y + dy).clamp(a.y + 16.0, screen.max.y),
+                    ),
+                )
+            } else {
+                let w = b.x - a.x;
+                let h = b.y - a.y;
+                let nx = (a.x + dx).clamp(screen.min.x, (screen.max.x - w).max(screen.min.x));
+                let ny = (a.y + dy).clamp(screen.min.y, (screen.max.y - h).max(screen.min.y));
+                (egui::pos2(nx, ny), egui::pos2(nx + w, ny + h))
+            };
+            self.drag_start = Some(new_a);
+            self.drag_end = Some(new_b);
+        }
+        if k_enter {
             let chosen = match (self.drag_start, self.drag_end) {
                 (Some(a), Some(b)) => egui::Rect::from_two_pos(a, b),
                 _ => screen,
@@ -696,6 +764,160 @@ pub fn run_ocr_select(image_path: PathBuf, output_path: Option<PathBuf>) -> Exit
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("[vinopop-gui] ocr-select failed: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+// ── Ask Placeholders ({ask:...} snippet variables) ────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+struct AskPlaceholdersInput {
+    #[serde(default)]
+    fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct AskPlaceholdersOutput {
+    cancelled: bool,
+    values: std::collections::BTreeMap<String, String>,
+}
+
+pub struct AskPlaceholdersApp {
+    fields: Vec<(String, String)>,
+    chrome: ChromeState,
+    pub submitted: Option<bool>,
+}
+
+impl AskPlaceholdersApp {
+    pub fn new(fields: Vec<String>, theme_pref: &str) -> Self {
+        Self {
+            fields: fields.into_iter().map(|f| (f, String::new())).collect(),
+            chrome: ChromeState::new(theme_pref),
+            submitted: None,
+        }
+    }
+
+    fn finish(&mut self, ctx: &egui::Context, cancelled: bool) {
+        let mut values = std::collections::BTreeMap::new();
+        if !cancelled {
+            for (k, v) in &self.fields {
+                values.insert(k.clone(), v.clone());
+            }
+        }
+        let out = AskPlaceholdersOutput { cancelled, values };
+        if let Ok(line) = serde_json::to_string(&out) {
+            let mut stdout = io::stdout().lock();
+            let _ = writeln!(stdout, "{line}");
+            let _ = stdout.flush();
+        }
+        self.submitted = Some(!cancelled);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.chrome.sync_on_focus(&ctx);
+        let p = theme::palette(&ctx);
+
+        let (esc, enter) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::Enter),
+            )
+        });
+        if esc {
+            self.finish(&ctx, true);
+            return;
+        }
+        if enter && !self.fields.is_empty() {
+            self.finish(&ctx, false);
+            return;
+        }
+
+        if self.chrome.app_title_bar {
+            window::bar(
+                ui,
+                20.0,
+                |ui| {
+                    widgets::window_title(ui, "Fill in snippet fields", p.text);
+                },
+                |_ui| {},
+            );
+        }
+
+        let mut submit_now = false;
+        let mut cancel_now = false;
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(p.bg)
+                    .inner_margin(egui::Margin::same(18)),
+            )
+            .show(ui, |ui| {
+                widgets::group(ui, |ui| {
+                    for (label, value) in &mut self.fields {
+                        Row::new(label).show(ui, |ui, named| {
+                            named(ui.add(widgets::field(value, label, 240.0)));
+                        });
+                    }
+                });
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(Button::primary("Insert").small()).clicked() {
+                            submit_now = true;
+                        }
+                        if ui.add(Button::ghost("Cancel").small()).clicked() {
+                            cancel_now = true;
+                        }
+                    });
+                });
+            });
+
+        if self.chrome.app_title_bar {
+            window::edges(ui);
+        }
+        if submit_now {
+            self.finish(&ctx, false);
+        } else if cancel_now {
+            self.finish(&ctx, true);
+        }
+    }
+}
+
+impl eframe::App for AskPlaceholdersApp {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        vino_ui::input::faster_touchpad(raw_input);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+pub fn run_ask_placeholders() -> ExitCode {
+    let store = SettingsStore::load();
+    let theme_pref = store.get_str("theme", "dark");
+    let mut buf = String::new();
+    let _ = io::stdin().read_to_string(&mut buf);
+    let input = serde_json::from_str::<AskPlaceholdersInput>(&buf)
+        .unwrap_or(AskPlaceholdersInput { fields: Vec::new() });
+    let app_title_bar = window::app_title_bar();
+    let h = (140.0 + (input.fields.len().max(1) as f32) * 48.0).min(480.0);
+    let options = standard_options(APP_ID, [460.0, h], [340.0, 180.0], app_title_bar);
+    match eframe::run_native(
+        "Fill in snippet fields",
+        options,
+        Box::new(move |cc| {
+            install_theme(&cc.egui_ctx, &theme_pref);
+            Ok(Box::new(AskPlaceholdersApp::new(input.fields, &theme_pref)))
+        }),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("[vinopop-gui] ask-placeholders failed: {err}");
             ExitCode::FAILURE
         }
     }

@@ -211,6 +211,7 @@ pub struct PopupApp {
     /// keystrokes reach the app underneath, not the bar.
     pub hold_events: bool,
     held: Vec<String>,
+    applied_theme: Option<String>,
 }
 
 impl PopupApp {
@@ -221,6 +222,7 @@ impl PopupApp {
             serve_mode,
             hold_events: false,
             held: Vec::new(),
+            applied_theme: None,
         }
     }
 
@@ -246,15 +248,18 @@ impl PopupApp {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
 
         if st.should_quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
 
-        if let Some(pref) = st.pending_theme.take() {
+        if let Some(pref) = st.pending_theme.take()
+            && self.applied_theme.as_deref() != Some(pref.as_str())
+        {
             crate::window_chrome::apply_theme_pref(&ctx, &pref);
+            self.applied_theme = Some(pref);
         }
 
         if st.dirty_viewport {
@@ -293,12 +298,15 @@ impl PopupApp {
         };
 
         // Keyboard navigation.
-        let (esc, enter, left_key, right_key, shift_held) = ctx.input(|i| {
+        let (esc, enter, left_key, right_key, up_key, down_key, shift_held) = ctx.input(|i| {
+            let tab = i.key_pressed(egui::Key::Tab);
             (
                 i.key_pressed(egui::Key::Escape),
                 i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space),
-                i.key_pressed(egui::Key::ArrowLeft),
-                i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::Tab),
+                i.key_pressed(egui::Key::ArrowLeft) || (tab && i.modifiers.shift),
+                i.key_pressed(egui::Key::ArrowRight) || (tab && !i.modifiers.shift),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::ArrowDown),
                 i.modifiers.shift,
             )
         });
@@ -328,6 +336,18 @@ impl PopupApp {
                 Some(0) | None => total - 1,
                 Some(idx) => idx - 1,
             });
+        }
+        if show_row2 && down_key && total > row1_end {
+            let cur = st.selected.unwrap_or(0);
+            if cur < row1_end {
+                st.selected = Some((row1_end + cur).min(total - 1));
+            }
+        }
+        if show_row2 && up_key && total > row1_end {
+            let cur = st.selected.unwrap_or(0);
+            if cur >= row1_end {
+                st.selected = Some((cur - row1_end).min(row1_end.saturating_sub(1)));
+            }
         }
 
         let mut invoked: Option<(String, bool)> = None;

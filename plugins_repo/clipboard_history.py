@@ -2105,7 +2105,23 @@ def _picker_payload(initial_tab: str = "recent") -> dict:
     return {"history": hist, "snippets": snips, "initial_tab": initial_tab}
 
 
-def _handle_picker_action(res: dict, target_window: str | None) -> None:
+def _ask_placeholders_dialog(fields: list[str]) -> dict[str, str] | None:
+    """Prompt the user for `{ask:...}` snippet fields via `vinopop-gui ask-placeholders`."""
+    if not fields:
+        return {}
+    from ui.gui_bridge import run_dialog
+
+    res = run_dialog(["ask-placeholders"], {"fields": fields})
+    if not res or res.get("cancelled"):
+        return None
+    values = res.get("values")
+    if not isinstance(values, dict):
+        return None
+    return {str(k): str(v) for k, v in values.items()}
+
+
+def _handle_picker_action(res: dict, target_window: str | None) -> str | None:
+    """Execute one picker action. Returns a tab name to reopen on, or None to stay closed."""
     action = res.get("action")
     if action == "paste_history":
         eid = str(res.get("id") or "")
@@ -2113,7 +2129,8 @@ def _handle_picker_action(res: dict, target_window: str | None) -> None:
             entry = next((e for e in _history if e.id == eid), None)
         if entry is not None:
             _paste_to_window(entry, target_window)
-    elif action == "paste_snippet":
+        return None
+    if action == "paste_snippet":
         sid = str(res.get("id") or "")
         with _snippets_lock:
             snip = next((s for s in _snippets if s.id == sid), None)
@@ -2121,10 +2138,10 @@ def _handle_picker_action(res: dict, target_window: str | None) -> None:
             _bump_usage(snip.id)
             if snip.kind == "text" and not snip.literal:
                 rendered, cursor_left, cancelled = render_placeholders(
-                    snip.text, lambda fields: {f: "" for f in fields}
+                    snip.text, _ask_placeholders_dialog
                 )
                 if cancelled:
-                    return
+                    return None
                 temp = Entry(
                     id=snip.id,
                     kind="text",
@@ -2134,15 +2151,18 @@ def _handle_picker_action(res: dict, target_window: str | None) -> None:
                 _paste_to_window(temp, target_window, cursor_left=cursor_left)
             else:
                 _paste_to_window(snip, target_window)
-    elif action == "pin_history":
+        return None
+    if action == "pin_history":
         eid = str(res.get("id") or "")
         with _history_lock:
             entry = next((e for e in _history if e.id == eid), None)
         if entry is not None:
             _pin_entry(entry)
-    elif action == "delete_history":
+        return "recent"
+    if action == "delete_history":
         _remove_history_entry(str(res.get("id") or ""))
-    elif action == "save_snippet":
+        return "recent"
+    if action == "save_snippet":
         sid = res.get("id")
         name = str(res.get("name") or "").strip()
         body = str(res.get("body") or "")
@@ -2151,12 +2171,22 @@ def _handle_picker_action(res: dict, target_window: str | None) -> None:
         if sid:
             _rename_snippet(str(sid), name)
             _set_snippet_text(str(sid), body)
+            if _PLACEHOLDER_RE.search(body):
+                with _snippets_lock:
+                    for s in _snippets:
+                        if s.id == str(sid) and s.literal:
+                            s.literal = False
+                            _save_snippets()
+                            break
             _set_snippet_trigger(str(sid), trigger)
             _set_snippet_category(str(sid), category)
         else:
             _create_snippet(name=name, text=body, trigger=trigger, category=category)
-    elif action == "delete_snippet":
+        return "snippets"
+    if action == "delete_snippet":
         _unpin_snippet(str(res.get("id") or ""))
+        return "snippets"
+    return None
 
 
 def open_picker(target_window: str | None = None) -> None:
@@ -2165,9 +2195,15 @@ def open_picker(target_window: str | None = None) -> None:
     def _run() -> None:
         from ui.gui_bridge import run_dialog
 
-        res = run_dialog(["clipboard"], _picker_payload())
-        if res and res.get("action") != "cancel":
-            _handle_picker_action(res, target_window)
+        tab = "recent"
+        while True:
+            res = run_dialog(["clipboard"], _picker_payload(initial_tab=tab))
+            if not res or res.get("action") == "cancel":
+                break
+            next_tab = _handle_picker_action(res, target_window)
+            if next_tab is None:
+                break
+            tab = next_tab
 
     threading.Thread(target=_run, daemon=True, name="vinopop-clipboard-picker").start()
 

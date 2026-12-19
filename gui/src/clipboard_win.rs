@@ -494,8 +494,12 @@ impl ClipboardWindow {
                     }
                 });
                 ui.add_space(8.0);
+                let can_save = !ed.name.trim().is_empty() || !ed.body.trim().is_empty();
                 ui.horizontal(|ui| {
-                    if ui.add(Button::primary("Save").small()).clicked() {
+                    if ui
+                        .add_enabled(can_save, Button::primary("Save").small())
+                        .clicked()
+                    {
                         save = true;
                     }
                     if ui.add(Button::secondary("Cancel").small()).clicked() {

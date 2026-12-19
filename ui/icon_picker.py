@@ -15,9 +15,14 @@ CURATED_ICONS: tuple[tuple[str, str], ...] = (
     ("text-x-generic-symbolic", "Document"),
     ("image-x-generic-symbolic", "Image / QR"),
     ("accessories-calculator-symbolic", "Calculator / Code"),
-    ("starred-symbolic", "Pin / Bookmark"),
+    ("view-pin-symbolic", "Pin / Bookmark"),
     ("dialog-information-symbolic", "Notify / Info"),
     ("sparkles", "AI / Smart"),
+    ("input-keyboard-symbolic", "Keyboard"),
+    ("channel-secure-symbolic", "Lock / Security"),
+    ("preferences-system-symbolic", "Settings"),
+    ("media-playback-start-symbolic", "Run / Play"),
+    ("filter", "Filter"),
 )
 
 

@@ -302,9 +302,13 @@ impl AiBubbleApp {
                 egui::ScrollArea::vertical()
                     .max_height(360.0)
                     .show(ui, |ui| {
-                        if st.body.is_empty() && !st.status.is_empty() {
+                        if st.busy && !st.status.is_empty() {
                             widgets::small(ui, &st.status);
-                        } else {
+                            if !st.body.is_empty() {
+                                ui.add_space(4.0);
+                            }
+                        }
+                        if !st.body.is_empty() {
                             let mut text = st.body.clone();
                             ui.add(
                                 egui::TextEdit::multiline(&mut text)
@@ -317,6 +321,10 @@ impl AiBubbleApp {
             });
 
         let body_snapshot = st.body.clone();
+        let busy = st.busy;
+        let remaining_idle = st
+            .finished_at
+            .map(|t| Duration::from_secs(45).saturating_sub(t.elapsed()));
         drop(st);
 
         if let Some(code) = new_lang {
@@ -338,9 +346,11 @@ impl AiBubbleApp {
         } else if do_close {
             self.emit(BubbleEvent::Closed);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if busy {
+            ctx.request_repaint_after(Duration::from_millis(80));
+        } else if let Some(wait) = remaining_idle {
+            ctx.request_repaint_after(wait.max(Duration::from_millis(250)));
         }
-
-        ctx.request_repaint_after(Duration::from_millis(80));
     }
 }
 

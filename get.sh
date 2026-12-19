@@ -7,7 +7,7 @@
 #
 #   vN.N.N      that release instead of the newest
 #   --with-ai   also the offline AI (openvino, rapidocr, vinospeak) in a venv
-#               that sees the system's GTK (--system-site-packages), several
+#               that sees the system's desktop bindings (--system-site-packages), several
 #               hundred MB. An upgrade keeps and updates the venv if it's there.
 #   --uninstall the release's own install.sh --uninstall, then the files here
 #               and the AI model (--purge also deletes settings and history)

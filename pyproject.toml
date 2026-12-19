@@ -9,11 +9,10 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Karan Shukla" }]
 requires-python = ">=3.11"
-# The app itself runs on the distro's PyGObject/GTK, pycairo and dbus-python
-# (system packages, see README). That's the only supported setup: a venv has
-# to be made with --system-site-packages on the distro's own python3, e.g.
-# `uv venv --python /usr/bin/python3 --system-site-packages`. Only pure-pip
-# runtime deps are listed here.
+# The UI runs as the compiled Rust VinoUI binary (`gui/` -> `vinopop-gui`).
+# The Python daemon uses the distro's PyGObject (GLib/Gio/AT-SPI) and
+# dbus-python (system packages, see README), so a venv uses --system-site-packages.
+# Only pure-pip runtime deps are listed here.
 dependencies = [
     "python-xlib>=0.33",
 ]
@@ -86,7 +85,7 @@ ignore = [
 # ── Mypy ──────────────────────────────────────────────────────────────────────
 
 [tool.mypy]
-# New code is typed from the start; the GTK3 modules get added as they're ported
+# Core typed modules checked in CI
 files = ["vino_ai", "core/classifier.py", "core/notify.py", "core/xdg_paths.py"]
 ignore_missing_imports = true
 warn_unused_ignores = false
@@ -101,9 +100,8 @@ pythonpath = ["."]
 
 # ── Coverage ──────────────────────────────────────────────────────────────────
 
-# CI's test-gtk job measures this (ci.yml) with its floor in --cov-fail-under.
-# Tests are left out: counting them as covered code inflated the figure by
-# 11 points (57% source, 68% with tests/, audited 2026-10-25).
+# CI's test-desktop job measures this (ci.yml).
+# Tests are left out: counting them as covered code inflated the figure.
 [tool.coverage.run]
 source = ["."]
 branch = true

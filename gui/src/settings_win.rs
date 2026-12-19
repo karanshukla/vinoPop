@@ -119,6 +119,7 @@ pub struct SettingsWindow {
     updater: update::Updater,
     autostart: bool,
     recording_key: Option<&'static str>,
+    editing_hotkey: Option<(&'static str, String)>,
     confirm_reset: bool,
     confirm_delete_models: bool,
     models_size_label: String,
@@ -156,6 +157,7 @@ impl SettingsWindow {
             updater: make_updater(),
             autostart,
             recording_key: None,
+            editing_hotkey: None,
             confirm_reset: false,
             confirm_delete_models: false,
             models_size_label,
@@ -433,28 +435,63 @@ impl SettingsWindow {
     fn show_hotkey_row(&mut self, ui: &mut egui::Ui, title: &str, help: &str, key: &'static str) {
         let current = self.store.get_str(key, "");
         let recording = self.recording_key == Some(key);
+        let editing = self.editing_hotkey.as_ref().is_some_and(|(k, _)| *k == key);
+        let mut save_edit: Option<String> = None;
+        let mut cancel_edit = false;
+        let mut start_edit = false;
+
         Row::new(title).help(help).show(ui, |ui, _| {
             ui.horizontal(|ui| {
-                if recording {
-                    widgets::chip(ui, ChipKind::Warn, "Press keys… (Esc cancels)");
-                } else if current.is_empty() {
-                    widgets::chip(ui, ChipKind::Neutral, "Disabled");
+                if editing {
+                    if let Some((_, ref mut buf)) = self.editing_hotkey {
+                        let resp = ui.add(widgets::field(buf, "super+shift+o", 150.0));
+                        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            save_edit = Some(buf.trim().to_ascii_lowercase());
+                        }
+                        if ui.add(Button::primary("Save").small()).clicked() {
+                            save_edit = Some(buf.trim().to_ascii_lowercase());
+                        }
+                        if ui.add(Button::ghost("Cancel").small()).clicked() {
+                            cancel_edit = true;
+                        }
+                    }
                 } else {
-                    widgets::keys(ui, &current);
-                }
-                let btn_label = if recording { "Cancel" } else { "Record" };
-                if ui.add(Button::secondary(btn_label).small()).clicked() {
-                    self.recording_key = if recording { None } else { Some(key) };
-                }
-                if !current.is_empty()
-                    && !recording
-                    && ui.add(Button::ghost("Clear").small()).clicked()
-                {
-                    self.store.set_str(key, "");
-                    self.save_and_notify();
+                    if recording {
+                        widgets::chip(ui, ChipKind::Warn, "Press keys… (Esc cancels)");
+                    } else if current.is_empty() {
+                        widgets::chip(ui, ChipKind::Neutral, "Disabled");
+                    } else {
+                        widgets::keys(ui, &current);
+                    }
+                    let btn_label = if recording { "Cancel" } else { "Record" };
+                    if ui.add(Button::secondary(btn_label).small()).clicked() {
+                        self.recording_key = if recording { None } else { Some(key) };
+                        self.editing_hotkey = None;
+                    }
+                    if !recording && ui.add(Button::ghost("Edit").small()).clicked() {
+                        start_edit = true;
+                    }
+                    if !current.is_empty()
+                        && !recording
+                        && ui.add(Button::ghost("Clear").small()).clicked()
+                    {
+                        self.store.set_str(key, "");
+                        self.save_and_notify();
+                    }
                 }
             });
         });
+
+        if start_edit {
+            self.recording_key = None;
+            self.editing_hotkey = Some((key, current));
+        } else if cancel_edit {
+            self.editing_hotkey = None;
+        } else if let Some(new_combo) = save_edit {
+            self.editing_hotkey = None;
+            self.store.set_str(key, new_combo);
+            self.save_and_notify();
+        }
     }
 
     fn show_activation(&mut self, ui: &mut egui::Ui) {
@@ -525,6 +562,24 @@ impl SettingsWindow {
                         .show(ui, |ui, _| {
                             if widgets::switch(ui, &mut anchor, "Anchor to selection").changed() {
                                 self.store.set_bool("popup_anchor_to_selection", anchor);
+                                self.save_and_notify();
+                            }
+                        });
+
+                    let mut atspi = self
+                        .store
+                        .get_bool("editable_atspi_listener_enabled", false);
+                    Row::new("AT-SPI selection & field detection")
+                        .help("Use accessibility events to detect editable fields and exact selection bounds.")
+                        .show(ui, |ui, _| {
+                            if widgets::switch(
+                                ui,
+                                &mut atspi,
+                                "AT-SPI selection & field detection",
+                            )
+                            .changed()
+                            {
+                                self.store.set_bool("editable_atspi_listener_enabled", atspi);
                                 self.save_and_notify();
                             }
                         });
@@ -1192,6 +1247,10 @@ impl SettingsWindow {
         let Some(modal) = self.modal.as_mut() else {
             return;
         };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.modal = None;
+            return;
+        }
         let mut save_clicked = false;
         let mut cancel_clicked = false;
         egui::Window::new(modal.title)
