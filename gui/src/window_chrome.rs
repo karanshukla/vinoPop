@@ -116,13 +116,33 @@ pub fn floating_options(
     }
 }
 
-/// NativeOptions for a fullscreen overlay (Large Type, Screen OCR selector).
+/// NativeOptions for a fullscreen overlay (Large Type).
 pub fn fullscreen_options(app_id: &str) -> eframe::NativeOptions {
     let viewport = egui::ViewportBuilder::default()
         .with_app_id(app_id)
         .with_decorations(false)
         .with_transparent(true)
         .with_always_on_top()
+        .with_active(true)
+        .with_fullscreen(true);
+    eframe::NativeOptions {
+        viewport,
+        glow_options: egui_glow::GlowConfiguration {
+            vsync: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// NativeOptions for the opaque, active fullscreen Screen OCR selector.
+pub fn ocr_overlay_options(app_id: &str) -> eframe::NativeOptions {
+    let viewport = egui::ViewportBuilder::default()
+        .with_app_id(app_id)
+        .with_decorations(false)
+        .with_transparent(false)
+        .with_always_on_top()
+        .with_active(true)
         .with_fullscreen(true);
     eframe::NativeOptions {
         viewport,

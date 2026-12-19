@@ -416,6 +416,11 @@ def _capture_via_overlay(selector=None, idle_add=None) -> str | None:
         raise
     if not done.wait(_OVERLAY_PICK_TIMEOUT_S):
         return None
+    consume = getattr(selector, "consume_last_error", None)
+    if callable(consume):
+        err = consume()
+        if err is not None:
+            raise err
     return holder.get("path")
 
 

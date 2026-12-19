@@ -242,3 +242,33 @@ def test_region_falls_back_to_the_portal_picker(monkeypatch, tmp_path):
     out = tmp_path / "out.png"
     assert screen_ocr._capture_region(out)
     assert out.read_bytes() == b"png" and not shot.exists()
+
+
+def test_overlay_gui_failure_falls_back_to_region_tool(monkeypatch, tmp_path):
+    from capture import ocr_selector
+
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"png")
+    monkeypatch.setattr(ocr_selector, "available", lambda: True)
+    monkeypatch.setattr(ocr_selector, "grab", lambda _monitor=None: str(shot))
+    monkeypatch.setattr(
+        ocr_selector,
+        "run_dialog",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("vinopop-gui ocr-select failed")),
+    )
+    monkeypatch.setattr(screen_ocr, "_on_gtk_thread", lambda fn, *_a, **_kw: fn())
+
+    fallback_called = []
+
+    def _fake_region(out_path):
+        fallback_called.append(out_path)
+        out_path.write_bytes(b"fallback-png")
+        return True
+
+    monkeypatch.setattr(screen_ocr, "_capture_region", _fake_region)
+
+    img, msg = screen_ocr._capture_image()
+    assert fallback_called, "should fall back to _capture_region when ocr-select fails"
+    assert msg is None
+    assert img is not None and img.read_bytes() == b"fallback-png"
+    img.unlink(missing_ok=True)

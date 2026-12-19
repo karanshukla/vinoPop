@@ -461,4 +461,33 @@ mod tests {
         assert!(ids.contains(&"cut".to_owned()));
         assert!(ids.contains(&"backspace".to_owned()));
     }
+
+    #[test]
+    fn ocr_select_crops_and_writes_png() {
+        use crate::dialogs::OcrSelectApp;
+        use image::{DynamicImage, RgbaImage};
+        use vino_ui::eframe::egui;
+
+        let dir = tempfile::tempdir().unwrap();
+        let shot = dir.path().join("shot.png");
+        let crop = dir.path().join("crop.png");
+        DynamicImage::ImageRgba8(RgbaImage::new(64, 48))
+            .save(&shot)
+            .unwrap();
+
+        let mut app = OcrSelectApp::new(shot, Some(crop.clone()));
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(640.0, 480.0))
+            .build_ui(move |ui| {
+                theme::install(ui.ctx());
+                app.show(ui);
+            });
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+
+        let saved = image::open(&crop).expect("cropped png should be written");
+        assert_eq!(saved.width(), 64);
+        assert_eq!(saved.height(), 48);
+    }
 }

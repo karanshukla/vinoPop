@@ -112,6 +112,7 @@ def run_dialog(
     payload: dict[str, Any] | None = None,
     *,
     floating: bool = False,
+    raise_on_error: bool = False,
 ) -> dict[str, Any] | None:
     """Run a modal `vinopop-gui` dialog, sending JSON on stdin and reading JSON from stdout."""
     cmd = [find_gui_binary(), *args]
@@ -127,9 +128,14 @@ def run_dialog(
         )
     except OSError as exc:
         log.error("failed to run %s: %s", cmd, exc)
+        if raise_on_error:
+            raise RuntimeError(f"failed to run {cmd[0]}: {exc}") from exc
         return None
-    if proc.returncode != 0 and proc.stderr.strip():
-        log.warning("vinopop-gui %s exited %d: %s", args, proc.returncode, proc.stderr.strip())
+    if proc.returncode != 0:
+        err = proc.stderr.strip() or f"exit status {proc.returncode}"
+        log.warning("vinopop-gui %s exited %d: %s", args, proc.returncode, err)
+        if raise_on_error:
+            raise RuntimeError(f"vinopop-gui {args[0] if args else ''} failed: {err}")
     for line in proc.stdout.splitlines():
         line = line.strip()
         if not line:

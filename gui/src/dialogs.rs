@@ -15,7 +15,9 @@ use vino_ui::widgets::{self, Button, Row};
 use vino_ui::{theme, window};
 
 use crate::state::{APP_ID, SettingsStore};
-use crate::window_chrome::{ChromeState, fullscreen_options, install_theme, standard_options};
+use crate::window_chrome::{
+    ChromeState, fullscreen_options, install_theme, ocr_overlay_options, standard_options,
+};
 
 // ── Confirm Run in Terminal ───────────────────────────────────────────────────
 
@@ -433,6 +435,7 @@ pub struct OcrRectOutput {
 pub struct OcrSelectApp {
     image_path: PathBuf,
     output_path: Option<PathBuf>,
+    decoded: Option<image::DynamicImage>,
     texture: Option<egui::TextureHandle>,
     image_size: [usize; 2],
     drag_start: Option<egui::Pos2>,
@@ -441,12 +444,32 @@ pub struct OcrSelectApp {
 }
 
 impl OcrSelectApp {
+    #[cfg(test)]
     pub fn new(image_path: PathBuf, output_path: Option<PathBuf>) -> Self {
         Self {
             image_path,
             output_path,
+            decoded: None,
             texture: None,
             image_size: [1, 1],
+            drag_start: None,
+            drag_end: None,
+            output: None,
+        }
+    }
+
+    fn with_decoded(
+        image_path: PathBuf,
+        output_path: Option<PathBuf>,
+        decoded: image::DynamicImage,
+    ) -> Self {
+        let size = [decoded.width() as usize, decoded.height() as usize];
+        Self {
+            image_path,
+            output_path,
+            decoded: Some(decoded),
+            texture: None,
+            image_size: size,
             drag_start: None,
             drag_end: None,
             output: None,
@@ -457,7 +480,13 @@ impl OcrSelectApp {
         if self.texture.is_some() {
             return;
         }
-        if let Ok(img) = image::open(&self.image_path) {
+        if self.decoded.is_none()
+            && let Ok(img) = image::open(&self.image_path)
+        {
+            self.image_size = [img.width() as usize, img.height() as usize];
+            self.decoded = Some(img);
+        }
+        if let Some(ref img) = self.decoded {
             let rgba = img.to_rgba8();
             let size = [rgba.width() as usize, rgba.height() as usize];
             self.image_size = size;
@@ -474,15 +503,24 @@ impl OcrSelectApp {
         let y = ((rect.min.y - screen.min.y).max(0.0) * sy).round() as i32;
         let w = (rect.width().max(1.0) * sx).round() as i32;
         let h = (rect.height().max(1.0) * sy).round() as i32;
-        if let Some(ref out_path) = self.output_path
-            && let Ok(img) = image::open(&self.image_path)
-        {
-            let cx = (x.max(0) as u32).min(img.width().saturating_sub(1));
-            let cy = (y.max(0) as u32).min(img.height().saturating_sub(1));
-            let cw = (w.max(1) as u32).min(img.width().saturating_sub(cx));
-            let ch = (h.max(1) as u32).min(img.height().saturating_sub(cy));
-            let cropped = img.crop_imm(cx, cy, cw, ch);
-            let _ = cropped.save(out_path);
+        if let Some(ref out_path) = self.output_path {
+            let img_opt = self
+                .decoded
+                .as_ref()
+                .cloned()
+                .or_else(|| image::open(&self.image_path).ok());
+            if let Some(img) = img_opt {
+                let cx = (x.max(0) as u32).min(img.width().saturating_sub(1));
+                let cy = (y.max(0) as u32).min(img.height().saturating_sub(1));
+                let cw = (w.max(1) as u32).min(img.width().saturating_sub(cx));
+                let ch = (h.max(1) as u32).min(img.height().saturating_sub(cy));
+                let cropped = img.crop_imm(cx, cy, cw, ch);
+                if let Err(err) = cropped.save(out_path) {
+                    eprintln!("[vinopop-gui] ocr-select save failed: {err}");
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+            }
         }
         let out = OcrRectOutput { x, y, w, h };
         if let Ok(line) = serde_json::to_string(&out) {
@@ -497,6 +535,7 @@ impl OcrSelectApp {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.ensure_texture(&ctx);
+        ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
 
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -537,8 +576,15 @@ impl OcrSelectApp {
                     self.drag_start = resp.interact_pointer_pos();
                     self.drag_end = self.drag_start;
                 }
-                if resp.dragged() {
-                    self.drag_end = resp.interact_pointer_pos();
+                if resp.dragged()
+                    && let Some(pos) = resp.interact_pointer_pos()
+                {
+                    self.drag_end = Some(pos);
+                }
+                if resp.drag_stopped()
+                    && let Some(pos) = resp.interact_pointer_pos()
+                {
+                    self.drag_end = Some(pos);
                 }
                 if let (Some(a), Some(b)) = (self.drag_start, self.drag_end) {
                     let sel = egui::Rect::from_two_pos(a, b);
@@ -568,6 +614,31 @@ impl OcrSelectApp {
                     if resp.drag_stopped() && sel.width() >= 4.0 && sel.height() >= 4.0 {
                         self.emit_rect(&ctx, sel, rect);
                     }
+                } else {
+                    let hint = "Drag to capture text · Enter for full screen · Esc to cancel";
+                    let galley = painter.layout_no_wrap(
+                        hint.to_owned(),
+                        egui::FontId::proportional(13.0),
+                        egui::Color32::WHITE,
+                    );
+                    let pill_size = galley.size() + egui::vec2(24.0, 12.0);
+                    let pill = egui::Rect::from_center_size(
+                        egui::pos2(rect.center().x, rect.min.y + 32.0),
+                        pill_size,
+                    );
+                    painter.rect_filled(
+                        pill,
+                        pill_size.y * 0.5,
+                        egui::Color32::from_rgba_unmultiplied(15, 17, 23, 210),
+                    );
+                    painter.galley(
+                        egui::pos2(
+                            pill.center().x - galley.size().x * 0.5,
+                            pill.center().y - galley.size().y * 0.5,
+                        ),
+                        galley,
+                        egui::Color32::WHITE,
+                    );
                 }
             });
     }
@@ -580,13 +651,27 @@ impl eframe::App for OcrSelectApp {
 }
 
 pub fn run_ocr_select(image_path: PathBuf, output_path: Option<PathBuf>) -> ExitCode {
-    let options = fullscreen_options(APP_ID);
+    let decoded = match image::open(&image_path) {
+        Ok(img) => img,
+        Err(err) => {
+            eprintln!(
+                "[vinopop-gui] ocr-select could not open {}: {err}",
+                image_path.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    let options = ocr_overlay_options(APP_ID);
     match eframe::run_native(
         "vinoPop Screen OCR",
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, "dark");
-            Ok(Box::new(OcrSelectApp::new(image_path, output_path)))
+            Ok(Box::new(OcrSelectApp::with_decoded(
+                image_path,
+                output_path,
+                decoded,
+            )))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,

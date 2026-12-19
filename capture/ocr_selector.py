@@ -115,17 +115,33 @@ def grab(monitor=None) -> str | None:
 _capture_fullscreen = grab
 
 
+_last_error: Exception | None = None
+
+
+def consume_last_error() -> Exception | None:
+    """Return and clear the last overlay failure (None if user cancelled cleanly)."""
+    global _last_error
+    err, _last_error = _last_error, None
+    return err
+
+
 def show(shot_path: str, callback, monitor=None) -> None:
     """Launch `vinopop-gui ocr-select` on a background thread and invoke callback(crop_path|None)."""
     del monitor
+    global _last_error
+    _last_error = None
 
     def _run() -> None:
+        global _last_error
         fd, crop_path = tempfile.mkstemp(prefix="vinopop-ocr-crop-", suffix=".png")
         os.close(fd)
         make_private(Path(crop_path))
         result_path: str | None = None
         try:
-            res = run_dialog(["ocr-select", "--image", shot_path, "--output", crop_path])
+            res = run_dialog(
+                ["ocr-select", "--image", shot_path, "--output", crop_path],
+                raise_on_error=True,
+            )
             if res and os.path.isfile(crop_path) and os.path.getsize(crop_path) > 0:
                 result_path = crop_path
             else:
@@ -133,6 +149,12 @@ def show(shot_path: str, callback, monitor=None) -> None:
                     os.unlink(crop_path)
                 except OSError:
                     pass
+        except Exception as exc:  # noqa: BLE001
+            _last_error = exc
+            try:
+                os.unlink(crop_path)
+            except OSError:
+                pass
         finally:
             try:
                 os.unlink(shot_path)
