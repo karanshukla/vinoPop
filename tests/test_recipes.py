@@ -575,14 +575,3 @@ def test_b64_decode_leaves_words_that_only_look_like_base64(word):
 def test_b64_decode_still_decodes_real_base64():
     assert recipe_loader._render("{text_b64_decode}", "aHR0cHM6Ly94Lnk=") == "https://x.y"
     assert recipe_loader._render("{text_b64_decode}", "aHR0cHM6\nLy94Lnk") == "https://x.y"
-
-
-def test_wizard_presets_skip_what_the_plugin_trim_removed():
-    """speak.py, define and google-translate are no longer bundled, so the
-    wizard doesn't offer them as presets."""
-    pytest.importorskip("gi")
-    from ui import recipe_wizard
-
-    templates = [t for a in recipe_wizard._ACTIONS for _, t in a["examples"]]
-    for gone in ("spd-say", "translate.google", "q=define"):
-        assert not [t for t in templates if gone in t], gone

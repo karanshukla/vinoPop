@@ -267,20 +267,6 @@ def test_shipped_by_both_matches_installed_themes(theme):
     assert not missing, f"{theme} lacks {missing}: drop them from SHIPPED_BY_BOTH"
 
 
-def test_picker_suggestions_only_offer_icons_the_theme_draws():
-    pytest.importorskip("gi")
-    try:
-        from ui import icon_picker
-    except (ImportError, ValueError) as exc:
-        pytest.skip(f"GTK 4 unavailable: {exc}")
-    breeze_like = _Theme("network-workgroup-symbolic", "system-search-symbolic", "starred-symbolic")
-    got = icon_picker._suggestions(breeze_like)
-    assert "web-browser-symbolic" not in got  # would show image-missing
-    assert got[0] == "network-workgroup-symbolic"
-    assert all(breeze_like.has_icon(n) for n in got)
-    assert len(got) == len(set(got))
-
-
 class _Settings:
     def __init__(self):
         self.icon_theme = "breeze"
@@ -293,20 +279,3 @@ class _Settings:
     def reset_property(self, name):
         self.calls.append(("reset", name))
         self.icon_theme = "breeze"  # back to the session's own theme
-
-
-def test_kde_icon_theme_follows_the_mode_both_ways():
-    pytest.importorskip("gi")
-    try:
-        from ui import theme
-    except (ImportError, ValueError) as exc:
-        pytest.skip(f"GTK 4 unavailable: {exc}")
-    s = _Settings()
-    theme._sync_icon_theme("dark", s, "wayland_kde")
-    assert s.icon_theme == "Adwaita"
-    # switching to light used to leave Adwaita forced until a restart
-    theme._sync_icon_theme("light", s, "wayland_kde")
-    assert s.icon_theme == "breeze"
-    other = _Settings()
-    theme._sync_icon_theme("dark", other, "x11")
-    assert other.calls == []

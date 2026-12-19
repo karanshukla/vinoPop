@@ -6,7 +6,7 @@ vinoPop auto-detects KDE Plasma Wayland (`XDG_SESSION_TYPE=wayland` and `KDE` in
 |---|---|
 | Selection / clipboard | `wl-clipboard` (`wl-paste` / `wl-copy`) |
 | Auto-popup on selection | `wl-paste --primary --watch` |
-| Popup placement | `gtk4-layer-shell` (XWayland fallback if missing) |
+| Popup placement | XWayland (exact positioning) |
 | Global cursor position | KWin scripting (`workspace.cursorPos` over D-Bus) |
 | Key / paste injection | RemoteDesktop portal, with `ydotool` + `ydotoold` fallback |
 | Modifier + double-click | `/dev/input` |
@@ -18,7 +18,6 @@ vinoPop auto-detects KDE Plasma Wayland (`XDG_SESSION_TYPE=wayland` and `KDE` in
 ```sh
 sudo dnf install -y \
     python3 python3-gobject python3-dbus \
-    gtk4 libadwaita gtk4-layer-shell \
     wl-clipboard xdg-desktop-portal-kde python3-pyside6
 # optional: Paste/Cut without the Remote Control prompt
 sudo dnf install -y ydotool

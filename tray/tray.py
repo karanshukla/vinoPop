@@ -121,6 +121,9 @@ class Tray:
         on_open_about: Callable[[], None],
         on_quit: Callable[[], None],
         get_hide_after_minutes: Callable[[], int] = lambda: 0,
+        on_open_clipboard: Callable[[], None] | None = None,
+        on_ocr: Callable[[], None] | None = None,
+        on_restart: Callable[[], None] | None = None,
     ) -> None:
         self._on_toggle_watcher = on_toggle_watcher
         self._get_watcher_active = get_watcher_active
@@ -130,6 +133,9 @@ class Tray:
         self._on_open_about = on_open_about
         self._on_quit = on_quit
         self._get_hide_after_minutes = get_hide_after_minutes
+        self._on_open_clipboard = on_open_clipboard
+        self._on_ocr = on_ocr
+        self._on_restart = on_restart
         self._used_at = time.monotonic()
         self._hidden = False
 
@@ -284,12 +290,18 @@ class Tray:
             self._on_toggle_watcher(bool(value))
         elif event == "show_popup":
             self._on_show_popup_now()
+        elif event == "clipboard" and self._on_open_clipboard is not None:
+            self._on_open_clipboard()
+        elif event == "ocr" and self._on_ocr is not None:
+            self._on_ocr()
         elif event == "settings":
             self._on_open_settings()
         elif event == "plugins":
             self._on_open_plugins()
         elif event == "about":
             self._on_open_about()
+        elif event == "restart" and self._on_restart is not None:
+            self._on_restart()
         elif event == "quit":
             self._on_quit()
         elif event == "no_tray_host":
@@ -345,6 +357,12 @@ class Tray:
             self._connected = False
             self._reconnect()
             return
+        finally:
+            if self._sock is not None:
+                try:
+                    self._sock.setblocking(True)
+                except OSError:
+                    pass
         for msg in messages:
             self._dispatch(msg.get("event", ""), msg.get("value"))
         try:

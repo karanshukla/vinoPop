@@ -55,17 +55,8 @@ def _kwin_subprocess_env() -> dict:
 
 
 def _layer_shell():
-    """Gtk4LayerShell, imported on first use (without it main.py has put the
-    process on XWayland)."""
-    global _LAYER
-    if _LAYER is None:
-        import gi
-
-        gi.require_version("Gtk4LayerShell", "1.0")
-        from gi.repository import Gtk4LayerShell
-
-        _LAYER = Gtk4LayerShell
-    return _LAYER
+    """Unused in VinoUI mode (kept as None for compatibility)."""
+    return None
 
 
 def _die_with_parent() -> None:

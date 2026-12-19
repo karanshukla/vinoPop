@@ -106,8 +106,3 @@ def test_var_comes_from_the_snippet_variables_setting(ch, monkeypatch):
     stored = {"snippet_variables": {"email": "a@example.org"}}
     monkeypatch.setattr(ch, "_settings", type("S", (), {"get": lambda _s, k, d=None: stored[k]})())
     assert render(ch, "{var:email}|{var:missing}|")[0] == "a@example.org||"
-
-
-def test_every_token_the_help_chips_insert_is_a_placeholder(ch):
-    for _label, token, *_rest in ch._PLACEHOLDER_CHIPS:
-        assert ch._PLACEHOLDER_RE.fullmatch(token), token

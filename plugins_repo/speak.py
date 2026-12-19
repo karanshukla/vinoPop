@@ -1,4 +1,4 @@
-# vinopop-plugin-version: 4
+# vinopop-plugin-version: 5
 """Read the selection aloud, offline, with vinoSpeak.
 
 Kokoro-82M on the NPU through OpenVINO GenAI (GPU or CPU when there's no
@@ -31,17 +31,16 @@ def _esc_watch(stop):
     """Esc stops the speech while it plays. X11 only, through the popup's
     keymap poll; returns a function that ends the watch."""
     try:
-        from gi.repository import GLib
-
+        from ui import loop
         from ui.popup import _XInputPoll
     except Exception:
         return lambda: None
-    holder = {}
+    holder: dict[str, _XInputPoll] = {}
 
     def _start() -> bool:
-        poll = _XInputPoll(lambda: None, stop)
-        if poll.start():
-            holder["poll"] = poll
+        poll = _XInputPoll(stop)
+        poll.start()
+        holder["poll"] = poll
         return False
 
     def _end() -> None:
@@ -51,9 +50,9 @@ def _esc_watch(stop):
                 poll.stop()
             return False
 
-        GLib.idle_add(_stop)
+        loop.idle_add(_stop)
 
-    GLib.idle_add(_start)
+    loop.idle_add(_start)
     return _end
 
 

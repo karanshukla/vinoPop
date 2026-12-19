@@ -50,7 +50,7 @@ def test_a_snippet_does_not_conflict_with_its_own_trigger(ch):
 @pytest.fixture
 def fired(ch, monkeypatch):
     calls: list = []
-    monkeypatch.setattr(ch.GLib, "idle_add", lambda _fn, *args: calls.append(args))
+    monkeypatch.setattr(ch.loop, "idle_add", lambda _fn, *args: calls.append(args))
     ch._snippets[:] = [_snippet(ch, "mvh", ";mvh")]
     ch._rebuild_trigger_index()
     return calls

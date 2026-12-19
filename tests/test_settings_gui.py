@@ -1,61 +1,139 @@
-"""Settings window structure checks that don't need GTK."""
+"""Tests for the VinoUI settings/plugins launchers and zero-GTK4 invariant."""
 
-import ast
+from __future__ import annotations
+
 from pathlib import Path
+from unittest import mock
 
-SRC = Path(__file__).resolve().parent.parent / "ui" / "settings_gui.py"
+from ui import gui_bridge
+from ui.plugin_manager import PluginManagerDialog
+from ui.settings_gui import SettingsDialog
 
-
-def _dialog_methods() -> dict[str, ast.FunctionDef]:
-    tree = ast.parse(SRC.read_text(encoding="utf-8"))
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "SettingsDialog")
-    return {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
-
-
-def test_every_group_builder_is_on_a_page():
-    # A group builder no page lists is dead UI: the Snippets & Clipboard
-    # group vanished that way once (#23).
-    methods = _dialog_methods()
-    builders = {name for name in methods if name.startswith("_build_") and name.endswith("_group")}
-    on_pages = {
-        node.attr
-        for node in ast.walk(methods["_pages"])
-        if isinstance(node, ast.Attribute) and node.attr.startswith("_build_")
-    }
-    assert builders, "no _build_*_group methods found - renamed?"
-    assert builders - on_pages == set()
+REPO = Path(__file__).resolve().parent.parent
 
 
-PLUGIN_MANAGER = SRC.parent / "plugin_manager.py"
+def test_settings_dialog_spawns_vinopop_gui() -> None:
+    with mock.patch("ui.settings_gui.spawn_window") as spawn:
+        dlg = SettingsDialog()
+        dlg.show()
+        spawn.assert_called_once_with(["settings"])
+
+    with mock.patch("ui.settings_gui.spawn_window") as spawn:
+        dlg = SettingsDialog()
+        dlg.show(page="about")
+        spawn.assert_called_once_with(["settings", "--page", "about"])
 
 
-def _module_constant(path: Path, name: str):
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, ast.AnnAssign):
-            targets = [node.target]
-        elif isinstance(node, ast.Assign):
-            targets = node.targets
-        else:
-            continue
-        if any(isinstance(t, ast.Name) and t.id == name for t in targets):
-            return ast.literal_eval(node.value)
-    raise AssertionError(f"{name} not found in {path.name}")
+def test_plugin_manager_dialog_spawns_vinopop_gui() -> None:
+    with mock.patch("ui.plugin_manager.spawn_window") as spawn:
+        dlg = PluginManagerDialog()
+        dlg.show()
+        spawn.assert_called_once_with(["plugins"])
+
+    with mock.patch("ui.plugin_manager.spawn_window") as spawn:
+        dlg = PluginManagerDialog()
+        dlg.show(tab="order")
+        spawn.assert_called_once_with(["plugins", "--tab", "order"])
 
 
-def test_plugins_page_links_every_plugin_manager_tab():
-    # #69: Settings has a row per Plugin Manager page, and each row's tab id
-    # is one the Plugin Manager knows (an unknown id silently opens the
-    # default page).
-    links = [tab for _title, _subtitle, tab in _module_constant(SRC, "_PLUGIN_LINKS")]
-    tabs = [name for name, _title, _icon in _module_constant(PLUGIN_MANAGER, "TABS")]
-    assert links == tabs
+def test_floating_windows_run_on_xwayland() -> None:
+    """winit chooses Wayland whenever WAYLAND_DISPLAY is set, and a Wayland
+    toplevel can't be placed or hidden: only its absence picks X11."""
+    with mock.patch.dict(
+        "os.environ",
+        {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"},
+        clear=True,
+    ):
+        env = gui_bridge.gui_env(floating=True)
+        assert "WAYLAND_DISPLAY" not in env and env["DISPLAY"] == ":0"
+        assert gui_bridge.gui_env(floating=False)["WAYLAND_DISPLAY"] == "wayland-0"
 
 
-def test_both_windows_share_the_sidebar_layout():
-    # The Plugin Manager was an Adw.PreferencesWindow with its tabs in the
-    # header bar; it now has the same sidebar layout as Settings.
-    for path in (SRC, PLUGIN_MANAGER):
-        src = path.read_text(encoding="utf-8")
-        assert "sidebar_window.build(" in src, path.name
-        assert "PreferencesWindow(" not in src, path.name
+def test_a_wayland_only_session_keeps_wayland_for_floating_windows() -> None:
+    with mock.patch.dict("os.environ", {"WAYLAND_DISPLAY": "wayland-0"}, clear=True):
+        assert gui_bridge.gui_env(floating=True)["WAYLAND_DISPLAY"] == "wayland-0"
+
+
+def test_runtime_code_has_no_gtk4_or_adwaita_imports() -> None:
+    forbidden = (
+        'gi.require_version("Gtk"',
+        "gi.require_version('Gtk'",
+        'gi.require_version("Adw"',
+        "gi.require_version('Adw'",
+        'gi.require_version("Gdk"',
+        "gi.require_version('Gdk'",
+        'gi.require_version("Gtk4LayerShell"',
+        "gi.require_version('Gtk4LayerShell'",
+    )
+    roots = [
+        REPO / "main.py",
+        REPO / "ui",
+        REPO / "core",
+        REPO / "capture",
+        REPO / "plugins_repo",
+        REPO / "plugin_system",
+        REPO / "platform_backend",
+        REPO / "tray",
+        REPO / "triggers",
+        REPO / "vino_ai",
+    ]
+    files: list[Path] = []
+    for root in roots:
+        if root.is_file():
+            files.append(root)
+        elif root.is_dir():
+            files.extend(root.rglob("*.py"))
+
+    offenders: list[str] = []
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for needle in forbidden:
+            if needle in text:
+                offenders.append(f"{path.relative_to(REPO)}: {needle}")
+    assert not offenders, f"GTK4 imports found: {offenders}"
+
+
+def test_ai_bubble_sink_contract() -> None:
+    from ui import ai_bubble
+
+    assert callable(getattr(ai_bubble, "replace_selection", None))
+
+    sent: list[dict] = []
+    bubble = ai_bubble.ResultBubble("Test")
+    bubble._send = sent.append  # type: ignore[method-assign]
+
+    sink = bubble.for_run()
+    assert sink.for_run() is sink
+    assert not sink.cancelled()
+    sink.push_done(text="Final answer", warning="Truncated")
+    assert any(m.get("cmd") == "warn" and m.get("text") == "Truncated" for m in sent)
+    assert any(m.get("cmd") == "done" and m.get("text") == "Final answer" for m in sent)
+
+    bubble.restart("Translating…")
+    assert sink.cancelled()
+    bubble.close()
+    assert bubble.for_run().cancelled()
+
+
+def test_ai_bubble_worker_exception_reports_error(monkeypatch) -> None:
+    import threading
+
+    from ui import ai_bubble
+
+    done_event = threading.Event()
+    sent: list[dict] = []
+
+    def _fake_start(self) -> None:
+        self._send = lambda msg: (
+            sent.append(msg),
+            done_event.set() if msg.get("cmd") == "done" else None,
+        )  # type: ignore[method-assign]
+
+    monkeypatch.setattr(ai_bubble.ResultBubble, "start", _fake_start)
+
+    def _boom(_sink) -> None:
+        raise RuntimeError("boom")
+
+    ai_bubble.show("Translate to", _boom)
+    assert done_event.wait(timeout=2.0)
+    assert any(m.get("cmd") == "done" and "boom" in str(m.get("error") or "") for m in sent)

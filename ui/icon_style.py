@@ -95,19 +95,17 @@ _FALLBACKS = {
     # Dropped from Breeze 6.31
     "emoji-people-symbolic": ("face-smile-big-symbolic",),
     "view-list-symbolic": ("view-list-details-symbolic", "format-justify-left-symbolic"),
+    # Distinct package registry badges & picker icons rendered by VinoUI
+    "vinopop-npm": ("folder-symbolic",),
+    "vinopop-pypi": ("folder-symbolic",),
+    "channel-secure-symbolic": ("dialog-information-symbolic",),
+    "view-pin-symbolic": ("starred-symbolic",),
 }
 
 
 def _theme():
-    """The GTK 4 icon theme, or None when GTK isn't loaded / has no display."""
-    import sys
-
-    if "gi.repository.Gtk" not in sys.modules:
-        return None
-    from gi.repository import Gdk, Gtk
-
-    display = Gdk.Display.get_default()
-    return Gtk.IconTheme.get_for_display(display) if display is not None else None
+    """No GTK icon theme in VinoUI mode; callers may still pass a mock theme in tests."""
+    return None
 
 
 def available(icon_name: str, theme=None) -> str:

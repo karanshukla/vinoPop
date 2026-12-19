@@ -57,4 +57,7 @@ MENU_ICONS = {
     "about": "help-about-symbolic",
     "popup": "open-menu-symbolic",
     "plugins": "preferences-other-symbolic",
+    "clipboard": "edit-paste-symbolic",
+    "ocr": "edit-find-symbolic",
+    "restart": "view-refresh-symbolic",
 }

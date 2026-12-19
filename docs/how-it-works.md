@@ -7,7 +7,7 @@ Architecture notes, desktop backends, offline AI, and `settings.json` reference.
 vinoPop picks a backend from your session:
 
 - **XWayland / X11** (GNOME, sway, Hyprland, other non-KDE Wayland desktops, and plain Xorg): Runs under XWayland (or Xorg). Selection and clipboard use `xclip` (GNOME's mutter lacks the data-control protocol, so `wl-clipboard` is avoided here); keystrokes, pointer position, and window queries use python-xlib and XTEST instead of `xdotool`.
-- **KDE Plasma Wayland:** Uses `wl-clipboard`, `gtk4-layer-shell` for popup placement (falling back to XWayland if unavailable), and KWin scripting for pointer and active-window lookups.
+- **KDE Plasma Wayland:** Uses `wl-clipboard`, and KWin scripting for pointer and active-window lookups. Floating windows (popup bar, AI bubble) run through XWayland so they can be placed at exact coordinates.
 
 Override auto-detection with `VINOPOP_BACKEND=x11` or `VINOPOP_BACKEND=wayland_kde`.
 
@@ -107,7 +107,7 @@ Implemented in `platform_backend/wayland_kde.py`:
 - **Selection watching:** `wl-paste --primary --watch echo` notifies on selection changes; vinoPop debounces bursts and ignores the initial startup value, restarting `wl-paste` with backoff if the compositor restarts.
 - **Pointer and active window:** Queried via a persistent `_kwin_query` helper process with short caching for concurrent callers.
 - **Modifier + double-click:** Reads `/dev/input` via a shared evdev hub (covering native Wayland windows and `keyd`), resolving modifiers through `libxkbcommon`.
-- **Popup surface:** Uses `gtk4-layer-shell` on the overlay layer with keyboard interactivity `NONE`, pinned to the monitor under the pointer with output-relative margins.
+- **Popup surface:** An XWayland window (`ui/gui_bridge.py` starts it without `WAYLAND_DISPLAY`, the only way to make winit pick X11), since a Wayland toplevel can neither place itself at a given position nor hide.
 - **URL opening and hotkeys:** Raises the browser via KWin script after `xdg-open` to avoid focus-stealing prevention. Global hotkeys use KGlobalAccel (`kde_hotkey.py`); OCR enforces one active capture at a time.
 
 ## Telling a command from prose
@@ -134,7 +134,7 @@ Keystrokes use python-xlib and XTEST, releasing held modifiers before chords and
 
 ## The popup window
 
-On X11, the popup uses an override-redirect `Gtk.Window` positioned with `XMoveWindow` so it never steals focus (`ui/popup.py`). On KDE Wayland, it uses `gtk4-layer-shell`. When opened via hotkey on X11, root-window key grabs enable arrow/`Tab`/`Enter`/`Space`/`Esc` navigation (the AI result bubble uses the same mechanism).
+The popup is a warm `vinopop-gui popup --serve` process (`gui/src/popup_win.rs`) that `ui/popup.py` drives over JSON lines on stdin, sending each `show` with the buttons and a monitor-clamped position. The window is undecorated, always on top and opened without taking focus, and resizes itself to the buttons it draws. Arrow/`Tab`/`Enter`/`Space`/`Esc` navigation works while it has keyboard focus.
 
 ## Clipboard history and snippets
 
@@ -146,11 +146,11 @@ Expanding a typed trigger sequences small delays around releasing the boundary k
 
 ### Pasting from the clipboard picker
 
-Because the picker takes focus, pasting releases modifiers, re-activates the target window, waits for focus to settle, and types short single-line entries over XTEST (falling back to `Ctrl+V` / `Ctrl+Shift+V` for longer or multi-line entries). The picker uses a resizable `Adw.Window` so prompt sheets stay attached, and waits briefly on focus loss to ignore single-frame WM focus flickers.
+Because the picker takes focus, pasting releases modifiers, re-activates the target window, waits for focus to settle, and types short single-line entries over XTEST (falling back to `Ctrl+V` / `Ctrl+Shift+V` for longer or multi-line entries). The picker is `vinopop-gui clipboard` (`gui/src/clipboard_win.rs`).
 
 ## The Run in terminal dialog
 
-`core/actions.py` presents an `Adw.Window` with **Cancel**, **Edit**, and **Run** over a monospace `Gtk.TextView`. Single-line commands focus **Run** (`Enter` runs); multi-line commands focus **Cancel** and require clicking **Run** or pressing `Ctrl+Enter`.
+`core/actions.py` runs `vinopop-gui confirm-run` (`gui/src/dialogs.rs`), which shows the command with **Cancel**, **Edit**, and **Run**. `Enter` runs a single-line command; a multi-line one needs **Run** or `Ctrl+Enter`. `Esc` cancels.
 
 ## Threads and X11
 

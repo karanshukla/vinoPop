@@ -18,7 +18,8 @@ vinoPop runs natively on KDE Plasma Wayland and via XWayland on GNOME, sway, Hyp
 
 ## Requirements
 
-- GTK 4.14+ and libadwaita 1.5+ (Ubuntu 24.04, Fedora 40, Debian 13, or newer).
+- Python 3.11+ (Ubuntu 24.04, Fedora 40, Debian 13, or newer).
+- Releases ship the VinoUI frontend prebuilt for x86_64. On other architectures, or from a git clone, `install.sh` builds it, which needs [Rust](https://rustup.rs).
 - For offline AI: an Intel NPU (Core Ultra or newer) with the [Intel Linux NPU driver](https://github.com/intel/linux-npu-driver), or iGPU/CPU fallback.
 
 ## Install
@@ -27,18 +28,16 @@ Install the system packages for your distribution:
 
 ```sh
 # Ubuntu / Linux Mint / Debian
-sudo apt-get install -y python3 python3-gi python3-gi-cairo gir1.2-gtk-4.0 \
-    gir1.2-adw-1 librsvg2-common xdg-utils python3-pyside6.qtwidgets
+sudo apt-get install -y python3 python3-gi xdg-utils python3-pyside6.qtwidgets
 
 # Fedora
-sudo dnf install -y python3 python3-gobject gtk4 libadwaita xdg-utils python3-pyside6
+sudo dnf install -y python3 python3-gobject xdg-utils python3-pyside6
 
 # Arch
-sudo pacman -S python python-gobject gtk4 libadwaita xdg-utils pyside6
+sudo pacman -S python python-gobject xdg-utils pyside6
 
 # openSUSE Tumbleweed
-sudo zypper install python3 python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 \
-    typelib-1_0-Adw-1 gdk-pixbuf-loader-rsvg xdg-utils python3-pyside6
+sudo zypper install python3 python3-gobject xdg-utils python3-pyside6
 ```
 
 Install the extra packages for your desktop ([details](docs/install.md#packages-for-your-desktop)):
@@ -46,7 +45,7 @@ Install the extra packages for your desktop ([details](docs/install.md#packages-
 | Desktop | Install |
 |---|---|
 | GNOME, sway, Hyprland, other non-KDE Wayland desktops, and plain Xorg | `xclip python3-xlib` |
-| KDE Plasma Wayland | `wl-clipboard`, plus optional `gtk4-layer-shell` and `ydotool` |
+| KDE Plasma Wayland | `wl-clipboard` and `python3-dbus`, plus optional `ydotool` |
 
 Then install the latest release (no `sudo` needed; add `-s -- --with-ai` after `bash` for offline AI and OCR):
 
@@ -55,7 +54,7 @@ curl -fsSL https://github.com/karanshukla/vinoPop/releases/latest/download/get.s
 vinopop
 ```
 
-`get.sh` verifies the release against `SHA256SUMS`, unpacks it to `~/.local/share/vinopop`, and runs `install.sh` to set up autostart, the desktop entry, and `~/.local/bin/vinopop`.
+`get.sh` verifies the release against `SHA256SUMS`, unpacks it to `~/.local/share/vinopop`, and runs `install.sh` to set up autostart, the desktop entry, `~/.local/bin/vinopop`, and the `vinopop-gui` frontend.
 
 - The AI model downloads once when you opt in during onboarding or on your first AI action.
 - Upgrade with `vinopop-upgrade` or **Check for updates** in Settings > Advanced.

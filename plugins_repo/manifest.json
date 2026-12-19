@@ -14,7 +14,7 @@
   },
   {
     "file": "translate.py",
-    "version": 1,
+    "version": 3,
     "title": "Translate",
     "description": "Translate selected text offline in a bubble with a language picker.",
     "category": "AI",
@@ -27,7 +27,7 @@
   },
   {
     "file": "speak.py",
-    "version": 4,
+    "version": 5,
     "title": "Read aloud",
     "description": "Read selected text aloud offline with vinoSpeak's Kokoro voice.",
     "category": "AI",
@@ -65,7 +65,7 @@
   },
   {
     "file": "large_type.py",
-    "version": 1,
+    "version": 3,
     "title": "Large type",
     "description": "Display selected text in giant fullscreen type.",
     "category": "Productivity",
@@ -77,7 +77,7 @@
   },
   {
     "file": "clipboard_history.py",
-    "version": 6,
+    "version": 8,
     "title": "Clipboard history & snippets",
     "description": "Browse recent text and image copies, plus reusable snippets with triggers and variables.",
     "category": "Snippets & Clipboard",
@@ -221,7 +221,7 @@
       "web",
       "developer"
     ],
-    "icon": "applications-development-symbolic"
+    "icon": "accessories-dictionary-symbolic"
   },
   {
     "kind": "recipe",
@@ -239,7 +239,7 @@
   {
     "kind": "recipe",
     "file": "pypi-lookup.json",
-    "version": 1,
+    "version": 2,
     "title": "PyPI package lookup",
     "description": "Opens https://pypi.org/project/<selection>/",
     "category": "Web shortcuts",
@@ -247,12 +247,12 @@
       "web",
       "developer"
     ],
-    "icon": "package-x-generic-symbolic"
+    "icon": "vinopop-pypi"
   },
   {
     "kind": "recipe",
     "file": "npm-lookup.json",
-    "version": 1,
+    "version": 2,
     "title": "npm package lookup",
     "description": "Opens https://www.npmjs.com/package/<selection>",
     "category": "Web shortcuts",
@@ -260,7 +260,7 @@
       "web",
       "developer"
     ],
-    "icon": "package-x-generic-symbolic"
+    "icon": "vinopop-npm"
   },
   {
     "file": "base64_codec.py",

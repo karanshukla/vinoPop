@@ -121,7 +121,7 @@ def test_prepare_popup_shows_on_the_gtk_thread_with_one_window_lookup(main_mod, 
     monkeypatch.setattr(editable_detect, "_cached_focus_editable", lambda: None)
     monkeypatch.setattr(editable_detect, "_atspi_focus_editable", lambda: None)
     idle = []
-    monkeypatch.setattr(main_mod.GLib, "idle_add", lambda fn, *a: idle.append((fn, a)))
+    monkeypatch.setattr(main_mod.loop, "idle_add", lambda fn, *a: idle.append((fn, a)))
     shown = []
     app = types.SimpleNamespace(
         ignore_ws=True,
@@ -270,9 +270,18 @@ def test_bound_polling_initialised_from_settings(main_mod, monkeypatch, tmp_path
 
 def test_sigint_sigterm_sighup_quit_the_app(main_mod, monkeypatch):
     handlers = {}
-    monkeypatch.setattr(
-        main_mod.GLib, "unix_signal_add", lambda prio, sig, fn: handlers.setdefault(sig, fn)
-    )
+    if main_mod.loop._GLib is not None:
+        monkeypatch.setattr(
+            main_mod.loop._GLib,
+            "unix_signal_add",
+            lambda prio, sig, fn: handlers.setdefault(sig, fn),
+        )
+    else:
+        monkeypatch.setattr(
+            signal,
+            "signal",
+            lambda sig, fn: handlers.setdefault(sig, lambda: (fn(sig, None), True)[1]),
+        )
     quits = []
     main_mod._install_signal_handlers(types.SimpleNamespace(quit=lambda: quits.append(1)))
     assert set(handlers) == {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
@@ -282,7 +291,7 @@ def test_sigint_sigterm_sighup_quit_the_app(main_mod, monkeypatch):
 
 def test_paste_from_history_goes_through_idle_add(main_mod, monkeypatch):
     idle = []
-    monkeypatch.setattr(main_mod.GLib, "idle_add", lambda fn, *a: idle.append(fn))
+    monkeypatch.setattr(main_mod.loop, "idle_add", lambda fn, *a: idle.append(fn))
     items = []
     app = types.SimpleNamespace(
         settings={"clipboard_history_enabled": True},

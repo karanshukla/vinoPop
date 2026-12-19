@@ -241,20 +241,6 @@ def test_offscreen_parking_keeps_the_output(layer):
 
 
 # ---- AI bubble on X11 HiDPI ------------------------------------------------
-def test_ai_bubble_uses_logical_coords():
-    pytest.importorskip("gi")
-    try:
-        from ui import ai_bubble
-    except (ImportError, ValueError) as exc:
-        pytest.skip(f"GTK 4 unavailable: {exc}")
-    hidpi = _Mon(0, 0, 1920, 1080, scale=2)
-    lx, ly = to_logical(1000, 600, hidpi, is_logical=False)
-    tx, ty = ai_bubble._bubble_target(lx, ly, 300, 100, hidpi.get_geometry())
-    # Centred under logical (500, 300), not clamped into the bottom-right
-    # corner as the physical (1000, 600) used to be after GTK doubled it.
-    assert (tx, ty) == (350, 324)
-
-
 @pytest.fixture
 def ai_bubble():
     pytest.importorskip("gi")
@@ -269,50 +255,12 @@ def ai_bubble():
     ("lx", "ly"),
     [(1910, 500), (1910, 1075), (5, 1075), (1920 + 2550, 1435), (1925, 10)],
 )
-def test_ai_bubble_stays_on_its_monitor(ai_bubble, lx, ly):
-    mon = monitor_at([LEFT, RIGHT], lx, ly)
-    g = mon.get_geometry()
-    w, h = 540, 280
-    tx, ty = ai_bubble._bubble_target(lx, ly, w, h, g)
-    assert g.x <= tx and tx + w <= g.x + g.width
-    assert g.y <= ty and ty + h <= g.y + g.height
-
-
-def test_ai_bubble_flips_above_near_the_bottom(ai_bubble):
-    tx, ty = ai_bubble._bubble_target(900, 1000, 300, 100, G)
-    assert ty == 1000 - 100 - 24
-
-
-def test_ai_bubble_tall_answer_flipped_above_still_fits(ai_bubble):
-    # Pointer near the top of a short screen: neither below nor above fits.
-    short = SimpleNamespace(x=0, y=0, width=1366, height=400)
-    tx, ty = ai_bubble._bubble_target(600, 150, 400, 380, short)
-    assert (tx, ty) == (400, 4)
-
-
 class _GrowingWin:
     def __init__(self, w, h):
         self.size = (w, h)
 
     def get_preferred_size(self):
         return None, SimpleNamespace(width=self.size[0], height=self.size[1])
-
-
-def test_ai_bubble_re_places_when_only_the_width_grows(ai_bubble):
-    """#97: a one-line answer widens the bubble without changing its height;
-    it grew right from its old left edge and ran off the screen."""
-    b = ai_bubble.ResultBubble.__new__(ai_bubble.ResultBubble)
-    b._dead = False
-    b._replace_id = None
-    b.win = _GrowingWin(300, 100)
-    b._placed_size = (300, 100)
-    placed = []
-    b._place = lambda _backend: placed.append(b.win.size)
-    b._replace_now()
-    assert placed == []  # same size: no move
-    b.win.size = (460, 100)
-    b._replace_now()
-    assert placed == [(460, 100)]
 
 
 # ---- KWin helper bus names -------------------------------------------------

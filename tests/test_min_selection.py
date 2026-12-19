@@ -46,6 +46,6 @@ def test_the_hotkey_shows_a_selection_shorter_than_the_minimum(main_mod, monkeyp
     backend = types.SimpleNamespace(active_window_haystacks=lambda: [])
     monkeypatch.setattr(main_mod, "get_backend", lambda: backend)
     monkeypatch.setattr(main_mod, "is_focus_editable", lambda **kw: False)
-    monkeypatch.setattr(main_mod.GLib, "idle_add", lambda fn: fn())
+    monkeypatch.setattr(main_mod.loop, "idle_add", lambda fn: fn())
     main_mod.App._prepare_popup(app, "a", 0, 0, via_hotkey=True)
     assert shown == ["a"]
