@@ -68,6 +68,8 @@ pub struct ManifestEntry {
     #[serde(default)]
     pub recipe: String,
     #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub description: String,
@@ -308,7 +310,38 @@ impl PluginManagerWindow {
         }
     }
 
-    fn install_entry(&mut self, entry: &ManifestEntry) {
+    fn is_entry_outdated(&self, entry: &ManifestEntry) -> bool {
+        if entry.version == 0 {
+            return false;
+        }
+        let filename = entry.filename();
+        if filename.is_empty() {
+            return false;
+        }
+        let dst = if entry.is_recipe() {
+            user_recipes_dir().join(filename)
+        } else {
+            user_plugins_dir().join(filename)
+        };
+        let Ok(text) = fs::read_to_string(&dst) else {
+            return false;
+        };
+        let installed_ver = if entry.is_recipe() {
+            serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("version").and_then(|n| n.as_u64()))
+                .unwrap_or(0) as u32
+        } else {
+            text.lines()
+                .next()
+                .and_then(|line| line.strip_prefix("# vinopop-plugin-version:"))
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .unwrap_or(0)
+        };
+        installed_ver < entry.version
+    }
+
+    fn install_entry(&mut self, entry: &ManifestEntry, is_update: bool) {
         let Some(root) = repo_root() else {
             self.toast = Some((
                 Tone::Error,
@@ -329,14 +362,40 @@ impl PluginManagerWindow {
             self.toast = Some((Tone::Error, format!("Create dir failed: {err}")));
             return;
         }
-        match fs::copy(&src, dst_dir.join(filename)) {
-            Ok(_) => {
-                self.toast = Some((Tone::Info, format!("Installed {}.", entry.title)));
+        let dst = dst_dir.join(filename);
+        let res = if entry.is_recipe() && is_update && dst.is_file() {
+            let prev_enabled = fs::read_to_string(&dst)
+                .ok()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                .and_then(|v| v.get("enabled").and_then(|b| b.as_bool()));
+            match fs::read_to_string(&src)
+                .map_err(|e| e.to_string())
+                .and_then(|s| {
+                    serde_json::from_str::<serde_json::Value>(&s).map_err(|e| e.to_string())
+                }) {
+                Ok(mut val) => {
+                    if let (Some(enabled), Some(obj)) = (prev_enabled, val.as_object_mut()) {
+                        obj.insert("enabled".to_owned(), serde_json::Value::Bool(enabled));
+                    }
+                    serde_json::to_string_pretty(&val)
+                        .map_err(|e| e.to_string())
+                        .and_then(|out| fs::write(&dst, out).map_err(|e| e.to_string()))
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            fs::copy(&src, &dst).map(|_| ()).map_err(|e| e.to_string())
+        };
+        match res {
+            Ok(()) => {
+                let verb = if is_update { "Updated" } else { "Installed" };
+                self.toast = Some((Tone::Info, format!("{verb} {}.", entry.title)));
                 self.refresh_all();
                 trigger_daemon("reload-plugins");
             }
             Err(err) => {
-                self.toast = Some((Tone::Error, format!("Install failed: {err}")));
+                let verb = if is_update { "Update" } else { "Install" };
+                self.toast = Some((Tone::Error, format!("{verb} failed: {err}")));
             }
         }
     }
@@ -514,10 +573,12 @@ impl PluginManagerWindow {
         }
 
         let mut install_target: Option<ManifestEntry> = None;
+        let mut update_target: Option<ManifestEntry> = None;
         let mut remove_target: Option<ManifestEntry> = None;
         widgets::group(ui, |ui| {
             for entry in &entries {
                 let installed = self.is_entry_installed(entry);
+                let outdated = installed && self.is_entry_outdated(entry);
                 let title = if entry.title.is_empty() {
                     entry.filename()
                 } else {
@@ -530,6 +591,9 @@ impl PluginManagerWindow {
                             widgets::tag(ui, Tone::Neutral, &entry.category);
                         }
                         if installed {
+                            if outdated && ui.add(Button::primary("Update").small()).clicked() {
+                                update_target = Some(entry.clone());
+                            }
                             if ui.add(Button::secondary("Remove").small()).clicked() {
                                 remove_target = Some(entry.clone());
                             }
@@ -542,7 +606,10 @@ impl PluginManagerWindow {
         });
 
         if let Some(e) = install_target {
-            self.install_entry(&e);
+            self.install_entry(&e, false);
+        }
+        if let Some(e) = update_target {
+            self.install_entry(&e, true);
         }
         if let Some(e) = remove_target {
             self.remove_entry(&e);

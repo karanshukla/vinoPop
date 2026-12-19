@@ -42,6 +42,12 @@ class _RunSink:
         if not self.cancelled():
             self._bubble.push_warning(text)
 
+    def for_run(self) -> _RunSink:
+        return self
+
+    def restart(self, status: str = "Thinking…") -> _RunSink:
+        return self._bubble.restart(status)
+
     def push_done(
         self,
         text: str | None = None,
@@ -207,5 +213,13 @@ def show(
     )
     bubble.start()
     sink = bubble.for_run()
-    threading.Thread(target=worker, args=(sink,), daemon=True, name="vinopop-ai-worker").start()
+
+    def _run_worker() -> None:
+        try:
+            worker(sink)
+        except Exception as exc:  # noqa: BLE001 - shown to user, logged in full
+            log.exception("[ai_bubble] worker %r failed", title)
+            sink.push_done(error=f"Action failed: {exc}")
+
+    threading.Thread(target=_run_worker, daemon=True, name="vinopop-ai-worker").start()
     return bubble

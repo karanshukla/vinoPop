@@ -103,6 +103,7 @@ def test_ai_bubble_sink_contract() -> None:
     bubble._send = sent.append  # type: ignore[method-assign]
 
     sink = bubble.for_run()
+    assert sink.for_run() is sink
     assert not sink.cancelled()
     sink.push_done(text="Final answer", warning="Truncated")
     assert any(m.get("cmd") == "warn" and m.get("text") == "Truncated" for m in sent)
@@ -112,3 +113,24 @@ def test_ai_bubble_sink_contract() -> None:
     assert sink.cancelled()
     bubble.close()
     assert bubble.for_run().cancelled()
+
+
+def test_ai_bubble_worker_exception_reports_error(monkeypatch) -> None:
+    import threading
+
+    from ui import ai_bubble
+
+    done_event = threading.Event()
+    sent: list[dict] = []
+
+    def _fake_start(self) -> None:
+        self._send = lambda msg: (sent.append(msg), done_event.set() if msg.get("cmd") == "done" else None)  # type: ignore[method-assign]
+
+    monkeypatch.setattr(ai_bubble.ResultBubble, "start", _fake_start)
+
+    def _boom(_sink) -> None:
+        raise RuntimeError("boom")
+
+    ai_bubble.show("Translate to", _boom)
+    assert done_event.wait(timeout=2.0)
+    assert any(m.get("cmd") == "done" and "boom" in str(m.get("error") or "") for m in sent)

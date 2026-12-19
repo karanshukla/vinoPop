@@ -396,9 +396,63 @@ def retired_bundled() -> dict[str, str]:
     return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
 
+_LEGACY_GTK_RE = re.compile(
+    r"""(?:require_version\s*\(\s*["'](?:Gtk|Adw)["']"""
+    r"""|from\s+gi\.repository\s+import\s+[^\n]*\b(?:Gtk|Adw)\b)"""
+)
+
+
+def _upgrade_legacy_gtk_plugins() -> None:
+    """Auto-upgrade outdated bundled plugins that still import GTK4/Adwaita.
+
+    Existing installs keep copied plugin files in USER_PLUGIN_DIR across
+    upgrades; leaving old GTK4 copies (translate.py, clipboard_history.py,
+    large_type.py, speak.py) in place breaks them after the VinoUI rewrite.
+    Hand-edited copies (`bundled_status == "changed"`) are left untouched.
+    """
+    manifest_path = REPO_PLUGIN_DIR / "manifest.json"
+    if not manifest_path.is_file() or not USER_PLUGIN_DIR.is_dir():
+        return
+    try:
+        entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("kind") == "recipe":
+            continue
+        filename = entry.get("file")
+        version = entry.get("version")
+        if (
+            not isinstance(filename, str)
+            or not filename.endswith(".py")
+            or not isinstance(version, int)
+        ):
+            continue
+        src = REPO_PLUGIN_DIR / filename
+        dst = USER_PLUGIN_DIR / filename
+        if not src.is_file() or not dst.is_file():
+            continue
+        if bundled_status(src, dst, version) != "outdated":
+            continue
+        try:
+            dst_text = dst.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if not _LEGACY_GTK_RE.search(dst_text):
+            continue
+        try:
+            update_bundled(src, dst)
+            print(f"[plugin_loader] migrated legacy GTK4 plugin: {filename}")
+        except OSError as exc:
+            print(f"[plugin_loader] could not migrate {filename}: {exc}")
+
+
 def _load_user_plugins() -> None:
     _ensure_on_path()
     _seed_default_plugins()
+    _upgrade_legacy_gtk_plugins()
     if not USER_PLUGIN_DIR.is_dir():
         return
     for path in sorted(USER_PLUGIN_DIR.glob("*.py")):
