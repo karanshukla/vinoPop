@@ -24,7 +24,6 @@ pub struct OnboardingWindow {
     pub download_ai: bool,
     pub dont_show_again: bool,
     chrome: ChromeState,
-    open_plugins_requested: bool,
 }
 
 impl OnboardingWindow {
@@ -36,7 +35,6 @@ impl OnboardingWindow {
             download_ai,
             dont_show_again: true,
             chrome: ChromeState::new(&theme_pref),
-            open_plugins_requested: false,
         }
     }
 
@@ -105,13 +103,11 @@ impl OnboardingWindow {
                                 if ui
                                     .add(Button::secondary("Open Plugins").icon(Icon::Integration).small())
                                     .clicked()
+                                    && let Ok(exe) = std::env::current_exe()
                                 {
-                                    self.open_plugins_requested = true;
-                                    if let Ok(exe) = std::env::current_exe() {
-                                        std::thread::spawn(move || {
-                                            let _ = Command::new(exe).arg("plugins").status();
-                                        });
-                                    }
+                                    std::thread::spawn(move || {
+                                        let _ = Command::new(exe).arg("plugins").status();
+                                    });
                                 }
                             });
                     });
@@ -138,7 +134,7 @@ impl OnboardingWindow {
             trigger_daemon("reload-settings");
             let outcome = OnboardingOutcome {
                 download_model: self.download_ai,
-                open_plugins: self.open_plugins_requested,
+                open_plugins: false,
             };
             if let Ok(line) = serde_json::to_string(&outcome) {
                 let mut out = io::stdout().lock();

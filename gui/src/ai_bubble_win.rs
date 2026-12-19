@@ -44,6 +44,8 @@ pub enum BubbleCommand {
     },
     Done {
         #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
         error: Option<String>,
     },
     Reset {
@@ -74,6 +76,7 @@ pub struct BubbleState {
     pub pos: Option<[f32; 2]>,
     pub finished_at: Option<Instant>,
     pub should_close: bool,
+    pub egui_ctx: Option<egui::Context>,
 }
 
 impl Default for BubbleState {
@@ -90,6 +93,7 @@ impl Default for BubbleState {
             pos: None,
             finished_at: None,
             should_close: false,
+            egui_ctx: None,
         }
     }
 }
@@ -131,9 +135,15 @@ impl BubbleState {
             BubbleCommand::Warn { text } => {
                 self.warning = if text.is_empty() { None } else { Some(text) };
             }
-            BubbleCommand::Done { error } => {
+            BubbleCommand::Done { text, error } => {
                 self.busy = false;
                 self.finished_at = Some(Instant::now());
+                if self.body.is_empty()
+                    && let Some(final_text) = text
+                    && !final_text.is_empty()
+                {
+                    self.body = final_text;
+                }
                 if let Some(err) = error {
                     self.warning = Some(err);
                 }
@@ -365,9 +375,22 @@ pub fn run() -> ExitCode {
             {
                 let close = matches!(cmd, BubbleCommand::Close);
                 st.apply(cmd);
-                if close {
-                    break;
+                let ctx = st.egui_ctx.clone();
+                drop(st);
+                if let Some(c) = ctx {
+                    c.request_repaint();
                 }
+                if close {
+                    return;
+                }
+            }
+        }
+        if let Ok(mut st) = reader_state.lock() {
+            st.should_close = true;
+            let ctx = st.egui_ctx.clone();
+            drop(st);
+            if let Some(c) = ctx {
+                c.request_repaint();
             }
         }
     });
@@ -379,6 +402,9 @@ pub fn run() -> ExitCode {
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
+            if let Ok(mut st) = state.lock() {
+                st.egui_ctx = Some(cc.egui_ctx.clone());
+            }
             Ok(Box::new(AiBubbleApp::new(state)))
         }),
     ) {

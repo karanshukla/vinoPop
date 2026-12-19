@@ -345,6 +345,12 @@ class Tray:
             self._connected = False
             self._reconnect()
             return
+        finally:
+            if self._sock is not None:
+                try:
+                    self._sock.setblocking(True)
+                except OSError:
+                    pass
         for msg in messages:
             self._dispatch(msg.get("event", ""), msg.get("value"))
         try:

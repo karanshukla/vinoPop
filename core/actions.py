@@ -386,9 +386,9 @@ def run_in_terminal(text: str) -> None:
     binary, prefix = found
 
     if _should_confirm_terminal():
-        from gi.repository import GLib
+        from ui import loop
 
-        GLib.idle_add(_confirm_run_then_launch, cmd, binary, prefix)
+        loop.idle_add(_confirm_run_then_launch, cmd, binary, prefix)
         return
 
     _launch_in_terminal(cmd, binary, prefix)

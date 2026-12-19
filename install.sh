@@ -34,8 +34,9 @@ LEGACY_FILES=(
     "$ICON_DIR/io.github.GaimsDevSoftware.LinuxPop.svg"
 )
 PLUGIN_DIR="$CONFIG_HOME/vinopop/plugins"
-BIN_FILE="$HOME/.local/bin/vinopop"
-GUI_BIN_FILE="$HOME/.local/bin/vinopop-gui"
+BIN_HOME="${XDG_BIN_HOME:-$HOME/.local/bin}"
+BIN_FILE="$BIN_HOME/vinopop"
+GUI_BIN_FILE="$BIN_HOME/vinopop-gui"
 # The interpreter the launchers run. The offline-AI packages usually live
 # in a venv, and /usr/bin/python3 can't see them, so prefer one.
 if [[ -n "${VINOPOP_PYTHON:-}" ]]; then
@@ -451,7 +452,7 @@ chmod 755 "$BIN_FILE"
 if [[ -f "$REPO_DIR/icons/vinopop.svg" ]]; then
     install -Dm644 "$REPO_DIR/icons/vinopop.svg" "$ICON_FILE"
 fi
-gtk-update-icon-cache -f "$ICON_DIR/.." 2>/dev/null || true
+gtk-update-icon-cache -f "$ICON_DIR/../.." 2>/dev/null || true
 
 # AppStream metadata, so GNOME Software / KDE Discover describe vinoPop
 if [[ -f "$REPO_DIR/data/${APP_ID}.metainfo.xml" ]]; then

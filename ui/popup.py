@@ -177,6 +177,7 @@ class PopupWindow:
         self._leave_grace_ms = leave_grace_ms
         self._on_open_plugin_order = on_open_plugin_order
         self._visible = False
+        self._state_lock = threading.Lock()
         self.hotkey_shown_at: float = 0.0
         self.win = _PopupVisibilityProxy(self)
         self._current_text: str = ""
@@ -190,21 +191,25 @@ class PopupWindow:
 
     @property
     def visible(self) -> bool:
-        return self._visible
+        with self._state_lock:
+            return self._visible
 
     def _handle_hidden(self) -> None:
-        self._visible = False
+        with self._state_lock:
+            self._visible = False
 
     def _handle_open_order(self) -> None:
-        self._visible = False
+        with self._state_lock:
+            self._visible = False
         if self._on_open_plugin_order is not None:
             loop.idle_add(self._on_open_plugin_order)
 
     def _handle_invoke(self, action_id: str, force_copy: bool) -> None:
         global _last_activated_by_keyboard
-        _last_activated_by_keyboard = self._via_hotkey
-        self._visible = False
-        handler = self._handlers.get(action_id)
+        with self._state_lock:
+            _last_activated_by_keyboard = self._via_hotkey
+            self._visible = False
+            handler = self._handlers.get(action_id)
         if handler is None:
             return
         threading.Thread(
@@ -249,10 +254,8 @@ class PopupWindow:
             self.hide()
             return
 
-        self._current_text = text
-        self._via_hotkey = via_hotkey
-        self._handlers = {}
         buttons: list[dict[str, str]] = []
+        new_handlers: dict[str, Callable[[bool], None]] = {}
 
         for idx, plugin in enumerate(plugins):
             pid = f"plugin-{idx}"
@@ -264,7 +267,12 @@ class PopupWindow:
                     "tooltip": getattr(plugin, "tooltip", "") or plugin.name,
                 }
             )
-            self._handlers[pid] = self._make_plugin_runner(plugin, text)
+            new_handlers[pid] = self._make_plugin_runner(plugin, text)
+
+        with self._state_lock:
+            self._current_text = text
+            self._via_hotkey = via_hotkey
+            self._handlers = new_handlers
 
         w, h = self._estimate_size(len(buttons), settings)
         px, py = _spot_over_selection(rect, w, h) if rect else _spot_over_pointer(x, y, w, h)
@@ -292,9 +300,8 @@ class PopupWindow:
             self.hide()
             return
         settings = get_settings()
-        self._via_hotkey = via_hotkey
-        self._handlers = {}
         buttons: list[dict[str, str]] = []
+        new_handlers: dict[str, Callable[[bool], None]] = {}
         for idx, (icon_name, label, callback) in enumerate(items):
             aid = f"action-{idx}"
             buttons.append(
@@ -309,7 +316,11 @@ class PopupWindow:
             def _runner(_force_copy: bool, cb: Callable[[], None] = callback) -> None:
                 cb()
 
-            self._handlers[aid] = _runner
+            new_handlers[aid] = _runner
+
+        with self._state_lock:
+            self._via_hotkey = via_hotkey
+            self._handlers = new_handlers
 
         w, h = self._estimate_size(len(buttons), settings)
         px, py = _spot_over_pointer(x, y, w, h)
@@ -342,13 +353,17 @@ class PopupWindow:
                 "theme": str(settings.get("theme") or "dark"),
             }
         )
-        self._visible = ok
+        with self._state_lock:
+            self._visible = ok
 
     def hide(self) -> None:
-        if self._visible:
+        with self._state_lock:
+            was_visible = self._visible
+            self._visible = False
+        if was_visible:
             self._client.send({"cmd": "hide"})
-        self._visible = False
 
     def shutdown(self) -> None:
-        self._visible = False
+        with self._state_lock:
+            self._visible = False
         self._client.close()

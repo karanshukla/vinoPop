@@ -13,6 +13,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from core.actions import replace_selection as replace_selection
 from platform_backend import get_backend
 from ui.gui_bridge import find_gui_binary, gui_env, reap
 
@@ -26,21 +27,29 @@ class _RunSink:
         self._bubble = bubble
         self._gen = gen
 
+    def cancelled(self) -> bool:
+        return self._bubble._closed or self._bubble._generation != self._gen
+
     def push_status(self, text: str) -> None:
-        if self._bubble._generation == self._gen:
+        if not self.cancelled():
             self._bubble.push_status(text)
 
     def push_token(self, token: str) -> None:
-        if self._bubble._generation == self._gen:
+        if not self.cancelled():
             self._bubble.push_token(token)
 
     def push_warning(self, text: str) -> None:
-        if self._bubble._generation == self._gen:
+        if not self.cancelled():
             self._bubble.push_warning(text)
 
-    def push_done(self, error: str | None = None) -> None:
-        if self._bubble._generation == self._gen:
-            self._bubble.push_done(error=error)
+    def push_done(
+        self,
+        text: str | None = None,
+        error: str | None = None,
+        warning: str | None = None,
+    ) -> None:
+        if not self.cancelled():
+            self._bubble.push_done(text=text, error=error, warning=warning)
 
 
 class ResultBubble:
@@ -61,6 +70,7 @@ class ResultBubble:
         self._selected_lang = selected_lang
         self._on_lang_change = on_lang_change
         self._generation = 0
+        self._closed = False
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
         self.keep_open = False
@@ -113,32 +123,35 @@ class ResultBubble:
                 pass
 
     def _read_events(self, proc: subprocess.Popen[str]) -> None:
-        if proc.stdout is None:
-            return
-        for line in proc.stdout:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            kind = ev.get("event")
-            if kind == "copy":
-                text = str(ev.get("text") or "")
+        try:
+            if proc.stdout is None:
+                return
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
                 try:
-                    get_backend().set_clipboard(text)
-                except Exception:
-                    pass
-            elif kind == "replace" and self._on_replace is not None:
-                text = str(ev.get("text") or "")
-                threading.Thread(target=self._on_replace, args=(text,), daemon=True).start()
-            elif kind == "lang_changed" and self._on_lang_change is not None:
-                code = str(ev.get("code") or "")
-                self._on_lang_change(code, self)
-            elif kind == "closed":
-                break
-        reap(proc)
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                kind = ev.get("event")
+                if kind == "copy":
+                    text = str(ev.get("text") or "")
+                    try:
+                        get_backend().set_clipboard(text)
+                    except Exception:
+                        pass
+                elif kind == "replace" and self._on_replace is not None:
+                    text = str(ev.get("text") or "")
+                    threading.Thread(target=self._on_replace, args=(text,), daemon=True).start()
+                elif kind == "lang_changed" and self._on_lang_change is not None:
+                    code = str(ev.get("code") or "")
+                    self._on_lang_change(code, self)
+                elif kind == "closed":
+                    break
+        finally:
+            self._closed = True
+            reap(proc)
 
     def for_run(self) -> _RunSink:
         return _RunSink(self, self._generation)
@@ -157,10 +170,18 @@ class ResultBubble:
     def push_warning(self, text: str) -> None:
         self._send({"cmd": "warn", "text": text})
 
-    def push_done(self, error: str | None = None) -> None:
-        self._send({"cmd": "done", "error": error})
+    def push_done(
+        self,
+        text: str | None = None,
+        error: str | None = None,
+        warning: str | None = None,
+    ) -> None:
+        if warning:
+            self.push_warning(warning)
+        self._send({"cmd": "done", "text": text, "error": error})
 
     def close(self) -> None:
+        self._closed = True
         self._send({"cmd": "close"})
 
 

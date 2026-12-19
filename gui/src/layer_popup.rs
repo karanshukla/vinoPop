@@ -143,6 +143,9 @@ impl Backend {
             keyboard_focus: false,
             started: Instant::now(),
             pending_textures: egui::TexturesDelta::default(),
+            dirty: true,
+            pointer: None,
+            keyboard: None,
         };
         queue
             .roundtrip(&mut state)
@@ -153,7 +156,8 @@ impl Backend {
             queue
                 .dispatch_pending(&mut state)
                 .map_err(|e| format!("Wayland dispatch: {e}"))?;
-            if Instant::now() >= next_frame || !state.events.is_empty() {
+            if state.dirty || Instant::now() >= next_frame || !state.events.is_empty() {
+                state.dirty = false;
                 let frame = state.frame(&ctx, &mut app, &qh, &mut gl)?;
                 if frame.close {
                     return Ok(());
@@ -169,7 +173,11 @@ impl Backend {
                 next_frame = Instant::now() + frame.repaint_after.min(IDLE_WAIT);
             }
             conn.flush().map_err(|e| format!("Wayland flush: {e}"))?;
-            let wait = next_frame.saturating_duration_since(Instant::now());
+            let wait = if state.dirty {
+                Duration::ZERO
+            } else {
+                next_frame.saturating_duration_since(Instant::now())
+            };
             if let Some(guard) = queue.prepare_read() {
                 let fd = guard.connection_fd().as_raw_fd();
                 let (wayland_ready, woken) = poll2(fd, wake_read.as_raw_fd(), wait);
@@ -180,6 +188,7 @@ impl Backend {
                 }
                 if woken {
                     drain(&wake_read);
+                    state.dirty = true;
                 }
             }
         }
@@ -248,11 +257,18 @@ impl Gl {
     }
 }
 
-/// The bar while it shows: its layer surface, and once configured, the EGL
-/// surface drawn into it.
+struct OutputMatch {
+    output: Option<wl_output::WlOutput>,
+    origin: (i32, i32),
+    logical_size: Option<(i32, i32)>,
+    scale: i32,
+}
+
+/// The bar while it shows: its EGL surface (declared first so it always drops
+/// before the wl_surface it draws into) and its layer surface.
 struct Bar {
-    layer: LayerSurface,
     egl: Option<Surface<WindowSurface>>,
+    layer: LayerSurface,
     scale: i32,
     configured: bool,
 }
@@ -274,6 +290,10 @@ struct State {
     /// Texture changes from frames drawn before the bar had a surface: the
     /// first one uploads the font atlas, which every fill samples.
     pending_textures: egui::TexturesDelta,
+    /// Set by stdin wakeup or compositor configure so the loop runs a frame immediately.
+    dirty: bool,
+    pointer: Option<wl_pointer::WlPointer>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
 }
 
 impl State {
@@ -338,10 +358,13 @@ impl State {
             Ok(st) if st.visible => (st.pos, st.via_hotkey),
             _ => return,
         };
-        if let Some(bar) = self.bar.take() {
-            drop(bar);
-        }
-        let (output, origin, scale) = self.output_at(pos);
+        self.hide();
+        let OutputMatch {
+            output,
+            origin,
+            logical_size,
+            scale,
+        } = self.output_at(pos);
         let surface = self.compositor.create_surface(qh);
         surface.set_buffer_scale(scale);
         let layer = self.layer_shell.create_layer_surface(
@@ -354,12 +377,13 @@ impl State {
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         // -1: placed from the output's edge, not pushed aside by panels.
         layer.set_exclusive_zone(-1);
-        layer.set_margin(
-            (pos[1] as i32 - origin.1).max(0),
-            0,
-            0,
-            (pos[0] as i32 - origin.0).max(0),
-        );
+        let mut left = (pos[0] as i32 - origin.0).max(0);
+        let mut top = (pos[1] as i32 - origin.1).max(0);
+        if let Some((out_w, out_h)) = logical_size {
+            left = left.min((out_w - self.size.0 as i32).max(0));
+            top = top.min((out_h - self.size.1 as i32).max(0));
+        }
+        layer.set_margin(top, 0, 0, left);
         layer.set_size(self.size.0, self.size.1);
         layer.set_keyboard_interactivity(if via_hotkey {
             KeyboardInteractivity::Exclusive
@@ -368,8 +392,8 @@ impl State {
         });
         layer.commit();
         self.bar = Some(Bar {
-            layer,
             egl: None,
+            layer,
             scale,
             configured: false,
         });
@@ -380,7 +404,9 @@ impl State {
         if let Some(mut bar) = self.bar.take() {
             bar.egl = None;
         }
-        self.pointer_pos = None;
+        if self.pointer_pos.take().is_some() {
+            self.events.push(egui::Event::PointerGone);
+        }
         self.keyboard_focus = false;
     }
 
@@ -396,8 +422,8 @@ impl State {
         }
     }
 
-    /// The output containing `pos` (global logical pixels), its origin and scale.
-    fn output_at(&self, pos: [f32; 2]) -> (Option<wl_output::WlOutput>, (i32, i32), i32) {
+    /// The output containing `pos` (global logical pixels), its origin, logical size, and scale.
+    fn output_at(&self, pos: [f32; 2]) -> OutputMatch {
         let (x, y) = (pos[0] as i32, pos[1] as i32);
         let mut first = None;
         for output in self.outputs.outputs() {
@@ -407,16 +433,23 @@ impl State {
             let (Some((ox, oy)), Some((w, h))) = (info.logical_position, info.logical_size) else {
                 continue;
             };
-            let found = (output.clone(), (ox, oy), info.scale_factor.max(1));
+            let found = OutputMatch {
+                output: Some(output.clone()),
+                origin: (ox, oy),
+                logical_size: Some((w, h)),
+                scale: info.scale_factor.max(1),
+            };
             if x >= ox && x < ox + w && y >= oy && y < oy + h {
-                return (Some(found.0), found.1, found.2);
+                return found;
             }
             first.get_or_insert(found);
         }
-        match first {
-            Some((output, origin, scale)) => (Some(output), origin, scale),
-            None => (None, (0, 0), 1),
-        }
+        first.unwrap_or(OutputMatch {
+            output: None,
+            origin: (0, 0),
+            logical_size: None,
+            scale: 1,
+        })
     }
 
     fn paint(
@@ -536,9 +569,9 @@ impl LayerShellHandler for State {
             .bar
             .as_ref()
             .is_some_and(|b| b.layer.wl_surface() == layer.wl_surface())
-            && let Some(mut bar) = self.bar.take()
         {
-            bar.egl = None;
+            self.hide();
+            self.dirty = true;
         }
     }
 
@@ -558,6 +591,7 @@ impl LayerShellHandler for State {
             if w > 0 && h > 0 {
                 self.size = (w, h);
             }
+            self.dirty = true;
         }
     }
 }
@@ -578,11 +612,15 @@ impl SeatHandler for State {
     ) {
         match capability {
             Capability::Pointer => {
-                let _ = self.seat.get_pointer(qh, &seat);
+                if self.pointer.is_none()
+                    && let Ok(ptr) = self.seat.get_pointer(qh, &seat)
+                {
+                    self.pointer = Some(ptr);
+                }
             }
             // Raw wl_keyboard: the popup needs a few keys, not xkbcommon.
-            Capability::Keyboard => {
-                seat.get_keyboard(qh, ());
+            Capability::Keyboard if self.keyboard.is_none() => {
+                self.keyboard = Some(seat.get_keyboard(qh, ()));
             }
             _ => {}
         }
@@ -593,11 +631,31 @@ impl SeatHandler for State {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: wl_seat::WlSeat,
-        _: Capability,
+        capability: Capability,
     ) {
+        match capability {
+            Capability::Pointer => {
+                if let Some(ptr) = self.pointer.take() {
+                    ptr.release();
+                }
+            }
+            Capability::Keyboard => {
+                if let Some(kbd) = self.keyboard.take() {
+                    kbd.release();
+                }
+            }
+            _ => {}
+        }
     }
 
-    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {
+        if let Some(ptr) = self.pointer.take() {
+            ptr.release();
+        }
+        if let Some(kbd) = self.keyboard.take() {
+            kbd.release();
+        }
+    }
 }
 
 impl PointerHandler for State {

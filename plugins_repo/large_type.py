@@ -10,7 +10,7 @@ from ui.gui_bridge import spawn_window
 
 def _show_large(text: str) -> None:
     if text:
-        spawn_window(["large-type", text])
+        spawn_window(["large-type"], stdin_text=text)
 
 
 def register(register_plugin) -> None:

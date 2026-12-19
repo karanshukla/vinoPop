@@ -91,3 +91,24 @@ def test_runtime_code_has_no_gtk4_or_adwaita_imports() -> None:
             if needle in text:
                 offenders.append(f"{path.relative_to(REPO)}: {needle}")
     assert not offenders, f"GTK4 imports found: {offenders}"
+
+
+def test_ai_bubble_sink_contract() -> None:
+    from ui import ai_bubble
+
+    assert callable(getattr(ai_bubble, "replace_selection", None))
+
+    sent: list[dict] = []
+    bubble = ai_bubble.ResultBubble("Test")
+    bubble._send = sent.append  # type: ignore[method-assign]
+
+    sink = bubble.for_run()
+    assert not sink.cancelled()
+    sink.push_done(text="Final answer", warning="Truncated")
+    assert any(m.get("cmd") == "warn" and m.get("text") == "Truncated" for m in sent)
+    assert any(m.get("cmd") == "done" and m.get("text") == "Final answer" for m in sent)
+
+    bubble.restart("Translating…")
+    assert sink.cancelled()
+    bubble.close()
+    assert bubble.for_run().cancelled()

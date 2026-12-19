@@ -276,7 +276,7 @@ def _register_builtins() -> None:
     register(
         Plugin(
             name="search-web",
-            icon="system-search-symbolic",
+            icon="edit-find-symbolic",
             tooltip="Search the web",
             handler=actions.search_web,
             content_types=(ContentType.PLAIN_TEXT,),

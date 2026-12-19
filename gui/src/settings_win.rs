@@ -258,8 +258,7 @@ impl SettingsWindow {
                     if modifiers.command && !modifiers.ctrl {
                         parts.push("super".to_owned());
                     }
-                    let key_str = format!("{key:?}").to_ascii_lowercase();
-                    parts.push(key_str);
+                    parts.push(egui_key_to_hotkey_name(*key));
                     return Some(Some(parts.join("+")));
                 }
             }
@@ -495,13 +494,13 @@ impl SettingsWindow {
                         });
 
                     let mods = [
-                        ("", "None"),
                         ("ctrl", "Ctrl"),
                         ("alt", "Alt"),
                         ("shift", "Shift"),
+                        ("super", "Super"),
                     ];
                     let cur_mod = self.store.get_str("double_click_modifier", "ctrl");
-                    let mut idx = mods.iter().position(|(k, _)| *k == cur_mod).unwrap_or(1);
+                    let mut idx = mods.iter().position(|(k, _)| *k == cur_mod).unwrap_or(0);
                     Row::new("Double-click modifier")
                         .help("Modifier held while double-clicking to open the edit menu.")
                         .show(ui, |ui, named| {
@@ -591,9 +590,14 @@ impl SettingsWindow {
             if let Some(parent) = path.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let exec = vinopop_bin();
+            let raw_exec = vinopop_bin();
+            let exec = if raw_exec.contains(' ') {
+                format!("\"{}\"", raw_exec.replace('"', "\\\""))
+            } else {
+                raw_exec
+            };
             let desktop = format!(
-                "[Desktop Entry]\nType=Application\nName=vinoPop\nExec={exec}\nIcon={APP_ID}\nX-GNOME-Autostart-enabled=true\n"
+                "[Desktop Entry]\nType=Application\nName=vinoPop\nExec={exec}\nIcon={APP_ID}\nTerminal=false\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n"
             );
             if let Err(err) = fs::write(&path, desktop) {
                 self.status_toast =
@@ -601,6 +605,9 @@ impl SettingsWindow {
             }
         } else {
             let _ = fs::remove_file(&path);
+            if let Some(parent) = path.parent() {
+                let _ = fs::remove_file(parent.join("linuxpop.desktop"));
+            }
         }
     }
 
@@ -936,9 +943,13 @@ impl SettingsWindow {
                     let engines = [
                         ("google", "Google"),
                         ("duckduckgo", "DuckDuckGo"),
+                        ("brave", "Brave"),
                         ("kagi", "Kagi"),
                         ("startpage", "Startpage"),
                         ("bing", "Bing"),
+                        ("ecosia", "Ecosia"),
+                        ("qwant", "Qwant"),
+                        ("yandex", "Yandex"),
                         ("custom", "Custom URL"),
                     ];
                     let cur = self.store.get_str("search_engine", "google");
@@ -1085,6 +1096,7 @@ impl SettingsWindow {
                                         .clicked()
                                     {
                                         self.store.reset_to_defaults();
+                                        self.chrome.apply_theme(ui.ctx(), "dark");
                                         self.confirm_reset = false;
                                         self.save_and_notify();
                                         self.status_toast = Some((
@@ -1271,5 +1283,31 @@ pub fn run(page: Option<&str>) -> ExitCode {
             eprintln!("[vinopop-gui] settings window failed: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn egui_key_to_hotkey_name(key: egui::Key) -> String {
+    match key {
+        egui::Key::Num0 => "0".to_owned(),
+        egui::Key::Num1 => "1".to_owned(),
+        egui::Key::Num2 => "2".to_owned(),
+        egui::Key::Num3 => "3".to_owned(),
+        egui::Key::Num4 => "4".to_owned(),
+        egui::Key::Num5 => "5".to_owned(),
+        egui::Key::Num6 => "6".to_owned(),
+        egui::Key::Num7 => "7".to_owned(),
+        egui::Key::Num8 => "8".to_owned(),
+        egui::Key::Num9 => "9".to_owned(),
+        egui::Key::ArrowUp => "up".to_owned(),
+        egui::Key::ArrowDown => "down".to_owned(),
+        egui::Key::ArrowLeft => "left".to_owned(),
+        egui::Key::ArrowRight => "right".to_owned(),
+        egui::Key::Enter => "return".to_owned(),
+        egui::Key::OpenBracket => "bracketleft".to_owned(),
+        egui::Key::CloseBracket => "bracketright".to_owned(),
+        egui::Key::Backtick => "grave".to_owned(),
+        egui::Key::Quote => "apostrophe".to_owned(),
+        egui::Key::Equals => "equal".to_owned(),
+        _ => format!("{key:?}").to_ascii_lowercase(),
     }
 }

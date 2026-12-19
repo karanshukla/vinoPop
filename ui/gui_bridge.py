@@ -22,9 +22,12 @@ def find_gui_binary() -> str:
     env_bin = (os.environ.get("VINOPOP_GUI") or "").strip()
     if env_bin:
         return env_bin
+    xdg_bin = Path(os.environ.get("XDG_BIN_HOME") or (Path.home() / ".local" / "bin"))
     for rel in (
+        _REPO_ROOT / "bin" / "vinopop-gui",
         _REPO_ROOT / "gui" / "target" / "release" / "vinopop-gui",
         _REPO_ROOT / "gui" / "target" / "debug" / "vinopop-gui",
+        xdg_bin / "vinopop-gui",
         Path.home() / ".local" / "bin" / "vinopop-gui",
     ):
         if rel.is_file() and os.access(rel, os.X_OK):
@@ -37,6 +40,9 @@ def gui_env(*, floating: bool = False) -> dict[str, str]:
     """Environment for `vinopop-gui`, enabling XWayland positioning for floating popups."""
     env = os.environ.copy()
     env.setdefault("VINOPOP_REPO_DIR", str(_REPO_ROOT))
+    repo_bin = _REPO_ROOT / "vinopop"
+    if repo_bin.is_file() and os.access(repo_bin, os.X_OK):
+        env.setdefault("VINOPOP_BIN", str(repo_bin))
     if floating and env.get("WAYLAND_DISPLAY") and env.get("DISPLAY"):
         # A Wayland toplevel can neither place itself at (x, y) nor hide, so
         # floating bars run on XWayland. winit 0.29+ ignores
@@ -47,14 +53,23 @@ def gui_env(*, floating: bool = False) -> dict[str, str]:
 
 
 def reap(proc: subprocess.Popen[str], timeout: float = 5.0) -> None:
-    """Collect an exited `vinopop-gui`, so it doesn't linger as a zombie."""
+    """Collect an exited `vinopop-gui`, terminating it if it hangs past timeout."""
     try:
         proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        pass
+        try:
+            proc.kill()
+            proc.wait(timeout=2.0)
+        except Exception:
+            pass
 
 
-def spawn_window(args: list[str], *, floating: bool = False) -> subprocess.Popen[str] | None:
+def spawn_window(
+    args: list[str],
+    *,
+    floating: bool = False,
+    stdin_text: str | None = None,
+) -> subprocess.Popen[str] | None:
     """Launch a non-blocking `vinopop-gui` window. Its stderr goes to the
     daemon's, so a window that fails says why in the log."""
     cmd = [find_gui_binary(), *args]
@@ -62,16 +77,33 @@ def spawn_window(args: list[str], *, floating: bool = False) -> subprocess.Popen
         proc = subprocess.Popen(
             cmd,
             env=gui_env(floating=floating),
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             text=True,
         )
     except OSError as exc:
         log.error("failed to launch %s: %s", cmd, exc)
         return None
-    threading.Thread(
-        target=proc.wait, daemon=True, name=f"vinopop-gui-{args[0] if args else 'settings'}"
-    ).start()
+    if stdin_text is not None and proc.stdin is not None:
+
+        def _feed_and_wait() -> None:
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.write(stdin_text)
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            proc.wait()
+
+        threading.Thread(
+            target=_feed_and_wait,
+            daemon=True,
+            name=f"vinopop-gui-{args[0] if args else 'settings'}",
+        ).start()
+    else:
+        threading.Thread(
+            target=proc.wait, daemon=True, name=f"vinopop-gui-{args[0] if args else 'settings'}"
+        ).start()
     return proc
 
 
@@ -96,6 +128,8 @@ def run_dialog(
     except OSError as exc:
         log.error("failed to run %s: %s", cmd, exc)
         return None
+    if proc.returncode != 0 and proc.stderr.strip():
+        log.warning("vinopop-gui %s exited %d: %s", args, proc.returncode, proc.stderr.strip())
     for line in proc.stdout.splitlines():
         line = line.strip()
         if not line:
@@ -183,17 +217,28 @@ class PersistentPopupClient:
                 return True
             except OSError as exc:
                 log.warning("popup IPC write failed: %s", exc)
+                dead = self._proc
                 self._proc = None
+                try:
+                    if dead.stdin is not None:
+                        dead.stdin.close()
+                except OSError:
+                    pass
+                threading.Thread(target=reap, args=(dead, 2.0), daemon=True).start()
                 return False
 
     def close(self) -> None:
+        proc: subprocess.Popen[str] | None = None
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
+                proc = self._proc
                 try:
-                    if self._proc.stdin:
-                        self._proc.stdin.write(json.dumps({"cmd": "quit"}) + "\n")
-                        self._proc.stdin.flush()
-                        self._proc.stdin.close()
+                    if proc.stdin:
+                        proc.stdin.write(json.dumps({"cmd": "quit"}) + "\n")
+                        proc.stdin.flush()
+                        proc.stdin.close()
                 except OSError:
                     pass
-                self._proc = None
+            self._proc = None
+        if proc is not None:
+            reap(proc, timeout=2.0)

@@ -2077,7 +2077,7 @@ def _picker_payload(initial_tab: str = "recent") -> dict:
                 "id": e.id,
                 "kind": e.kind,
                 "text": e.text,
-                "preview": e.text[:120] if e.kind == "text" else "[Image]",
+                "preview": e.preview() if e.kind == "text" else "[Image]",
                 "timestamp": _format_age(e.timestamp),
             }
             for e in _history
@@ -2111,7 +2111,9 @@ def _handle_picker_action(res: dict, target_window: str | None) -> None:
         if snip is not None:
             _bump_usage(snip.id)
             if snip.kind == "text" and not snip.literal:
-                rendered, cursor_left, _ = render_placeholders(snip.text, lambda _lbl: "")
+                rendered, cursor_left, cancelled = render_placeholders(snip.text)
+                if cancelled:
+                    return
                 temp = Entry(
                     id=snip.id,
                     kind="text",

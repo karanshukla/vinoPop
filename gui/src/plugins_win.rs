@@ -62,6 +62,8 @@ impl PluginTab {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ManifestEntry {
     #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
     pub file: String,
     #[serde(default)]
     pub recipe: String,
@@ -74,39 +76,75 @@ pub struct ManifestEntry {
 }
 
 impl ManifestEntry {
-    fn is_recipe(&self) -> bool {
-        !self.recipe.is_empty()
+    pub(crate) fn is_recipe(&self) -> bool {
+        self.kind == "recipe" || !self.recipe.is_empty()
     }
 
-    fn filename(&self) -> &str {
-        if self.is_recipe() {
-            &self.recipe
-        } else {
+    pub(crate) fn filename(&self) -> &str {
+        if !self.file.is_empty() {
             &self.file
+        } else {
+            &self.recipe
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecipeAction {
+    #[serde(rename = "type", default = "default_recipe_action")]
+    pub kind: String,
+    #[serde(default)]
+    pub template: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<serde_json::Value>,
+}
+
+impl Default for RecipeAction {
+    fn default() -> Self {
+        Self {
+            kind: default_recipe_action(),
+            template: "https://example.com/?q={text_url}".to_owned(),
+            title: None,
+            steps: Vec::new(),
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecipeData {
-    pub id: String,
     pub name: String,
+    #[serde(default = "default_recipe_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub tooltip: String,
     #[serde(default = "default_recipe_icon")]
     pub icon: String,
-    #[serde(default = "default_recipe_action")]
-    pub action: String,
-    #[serde(default)]
-    pub url: String,
-    #[serde(default)]
-    pub command: String,
-    #[serde(default)]
-    pub template: String,
-    #[serde(default)]
-    pub message: String,
     #[serde(default)]
     pub content_types: Vec<String>,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
+    #[serde(default = "default_recipe_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub action: RecipeAction,
+}
+
+impl RecipeData {
+    fn display_label(&self) -> &str {
+        if !self.tooltip.trim().is_empty() {
+            self.tooltip.trim()
+        } else {
+            &self.name
+        }
+    }
+}
+
+fn default_recipe_version() -> u32 {
+    1
+}
+
+fn default_recipe_priority() -> i32 {
+    50
 }
 
 fn default_recipe_icon() -> String {
@@ -117,23 +155,16 @@ fn default_recipe_action() -> String {
     "open_url".to_owned()
 }
 
-fn default_true() -> bool {
-    true
-}
-
 impl Default for RecipeData {
     fn default() -> Self {
         Self {
-            id: String::new(),
             name: String::new(),
+            version: default_recipe_version(),
+            tooltip: String::new(),
             icon: default_recipe_icon(),
-            action: default_recipe_action(),
-            url: "https://example.com/?q={q}".to_owned(),
-            command: String::new(),
-            template: String::new(),
-            message: String::new(),
             content_types: Vec::new(),
-            enabled: true,
+            priority: default_recipe_priority(),
+            action: RecipeAction::default(),
         }
     }
 }
@@ -181,7 +212,7 @@ pub struct PluginManagerWindow {
     pub store: SettingsStore,
     chrome: ChromeState,
     manifest: Vec<ManifestEntry>,
-    installed_files: Vec<String>,
+    installed_files: Vec<(String, Vec<String>)>,
     recipes: Vec<(PathBuf, RecipeData)>,
     order_items: Vec<String>,
     wizard: Option<RecipeWizardState>,
@@ -217,13 +248,22 @@ impl PluginManagerWindow {
 
     fn rebuild_order_list(&mut self) {
         let saved = self.store.get_string_list("plugin_order");
-        let mut known: Vec<String> = Vec::new();
-        for f in &self.installed_files {
-            known.push(f.trim_end_matches(".py").to_owned());
+        let mut known: Vec<String> = vec![
+            "copy".to_owned(),
+            "open-url".to_owned(),
+            "compose-email".to_owned(),
+            "open-path".to_owned(),
+            "run-terminal".to_owned(),
+            "search-web".to_owned(),
+        ];
+        for (_, ids) in &self.installed_files {
+            for id in ids {
+                known.push(id.clone());
+            }
         }
         for (_, r) in &self.recipes {
-            if !r.id.is_empty() {
-                known.push(r.id.clone());
+            if !r.name.is_empty() {
+                known.push(r.name.clone());
             }
         }
         let mut ordered: Vec<String> = Vec::new();
@@ -250,10 +290,14 @@ impl PluginManagerWindow {
     }
 
     fn is_entry_installed(&self, entry: &ManifestEntry) -> bool {
+        let filename = entry.filename();
+        if filename.is_empty() {
+            return false;
+        }
         if entry.is_recipe() {
-            user_recipes_dir().join(&entry.recipe).is_file()
+            user_recipes_dir().join(filename).is_file()
         } else {
-            user_plugins_dir().join(&entry.file).is_file()
+            user_plugins_dir().join(filename).is_file()
         }
     }
 
@@ -265,18 +309,14 @@ impl PluginManagerWindow {
             ));
             return;
         };
-        let (src, dst_dir, filename) = if entry.is_recipe() {
+        let filename = entry.filename();
+        let (src, dst_dir) = if entry.is_recipe() {
             (
-                root.join("plugins_repo/recipes").join(&entry.recipe),
+                root.join("plugins_repo/recipes").join(filename),
                 user_recipes_dir(),
-                entry.recipe.as_str(),
             )
         } else {
-            (
-                root.join("plugins_repo").join(&entry.file),
-                user_plugins_dir(),
-                entry.file.as_str(),
-            )
+            (root.join("plugins_repo").join(filename), user_plugins_dir())
         };
         if let Err(err) = fs::create_dir_all(&dst_dir) {
             self.toast = Some((Tone::Error, format!("Create dir failed: {err}")));
@@ -295,10 +335,11 @@ impl PluginManagerWindow {
     }
 
     fn remove_entry(&mut self, entry: &ManifestEntry) {
+        let filename = entry.filename();
         let target = if entry.is_recipe() {
-            user_recipes_dir().join(&entry.recipe)
+            user_recipes_dir().join(filename)
         } else {
-            user_plugins_dir().join(&entry.file)
+            user_plugins_dir().join(filename)
         };
         if let Err(err) = fs::remove_file(&target) {
             self.toast = Some((Tone::Error, format!("Remove failed: {err}")));
@@ -519,16 +560,18 @@ impl PluginManagerWindow {
         let mut changed = false;
 
         widgets::group(ui, |ui| {
-            for file in &self.installed_files {
-                let id = file.trim_end_matches(".py").to_owned();
-                let mut enabled = !disabled.contains(&id);
-                Row::new(file).help(&id).show(ui, |ui, _| {
+            for (file, ids) in &self.installed_files {
+                let mut enabled = ids.iter().any(|id| !disabled.contains(id));
+                let help = ids.join(", ");
+                Row::new(file).help(&help).show(ui, |ui, _| {
                     ui.horizontal(|ui| {
                         if widgets::switch(ui, &mut enabled, file).changed() {
-                            if enabled {
-                                disabled.remove(&id);
-                            } else {
-                                disabled.insert(id.clone());
+                            for id in ids {
+                                if enabled {
+                                    disabled.remove(id);
+                                } else {
+                                    disabled.insert(id.clone());
+                                }
                             }
                             changed = true;
                         }
@@ -570,38 +613,47 @@ impl PluginManagerWindow {
             return;
         }
 
+        let mut disabled: HashSet<String> = self
+            .store
+            .get_string_list("disabled_plugins")
+            .into_iter()
+            .collect();
         let mut edit_req: Option<(PathBuf, RecipeData)> = None;
         let mut delete_req: Option<PathBuf> = None;
-        let mut toggle_req: Option<(PathBuf, RecipeData)> = None;
+        let mut disabled_changed = false;
 
         widgets::group(ui, |ui| {
             for (path, recipe) in &self.recipes {
-                let mut enabled = recipe.enabled;
-                let help = format!("Action: {}", recipe.action);
-                Row::new(&recipe.name).help(&help).show(ui, |ui, _| {
-                    ui.horizontal(|ui| {
-                        if widgets::switch(ui, &mut enabled, &recipe.name).changed() {
-                            let mut updated = recipe.clone();
-                            updated.enabled = enabled;
-                            toggle_req = Some((path.clone(), updated));
-                        }
-                        if ui.add(Button::secondary("Edit").small()).clicked() {
-                            edit_req = Some((path.clone(), recipe.clone()));
-                        }
-                        if ui.add(Button::ghost("Delete").small()).clicked() {
-                            delete_req = Some(path.clone());
-                        }
+                let mut enabled = !disabled.contains(&recipe.name);
+                let help = format!("{} · {}", recipe.name, recipe.action.kind);
+                Row::new(recipe.display_label())
+                    .help(&help)
+                    .show(ui, |ui, _| {
+                        ui.horizontal(|ui| {
+                            if widgets::switch(ui, &mut enabled, &recipe.name).changed() {
+                                if enabled {
+                                    disabled.remove(&recipe.name);
+                                } else {
+                                    disabled.insert(recipe.name.clone());
+                                }
+                                disabled_changed = true;
+                            }
+                            if ui.add(Button::secondary("Edit").small()).clicked() {
+                                edit_req = Some((path.clone(), recipe.clone()));
+                            }
+                            if ui.add(Button::ghost("Delete").small()).clicked() {
+                                delete_req = Some(path.clone());
+                            }
+                        });
                     });
-                });
             }
         });
 
-        if let Some((path, updated)) = toggle_req
-            && let Ok(json) = serde_json::to_string_pretty(&updated)
-        {
-            let _ = fs::write(&path, format!("{json}\n"));
-            self.refresh_all();
-            trigger_daemon("reload-plugins");
+        if disabled_changed {
+            let mut list: Vec<String> = disabled.into_iter().collect();
+            list.sort();
+            self.store.set_string_list("disabled_plugins", &list);
+            self.save_and_reload();
         }
         if let Some((path, recipe)) = edit_req {
             self.wizard = Some(RecipeWizardState::edit(path, recipe));
@@ -699,14 +751,14 @@ impl PluginManagerWindow {
                         ui.label("Choose what this button does:");
                         ui.add_space(6.0);
                         let actions = [
-                            ("open_url", "Open URL", "Open a website with {q} or {text}."),
+                            ("open_url", "Open URL", "Open a website with {text_url} or {text}."),
                             ("run_command", "Run command", "Run a shell command with the selection."),
                             ("copy_transformed", "Copy transformed", "Format and copy text to clipboard."),
                             ("notify", "Show notification", "Display a desktop notification."),
                         ];
                         widgets::group(ui, |ui| {
                             for (key, title, help) in actions {
-                                let selected = wiz.recipe.action == key;
+                                let selected = wiz.recipe.action.kind == key;
                                 Row::new(title).help(help).show(ui, |ui, _| {
                                     let btn = if selected {
                                         Button::primary("Selected").small()
@@ -714,7 +766,19 @@ impl PluginManagerWindow {
                                         Button::secondary("Choose").small()
                                     };
                                     if ui.add(btn).clicked() {
-                                        wiz.recipe.action = key.to_owned();
+                                        wiz.recipe.action.kind = key.to_owned();
+                                        if wiz.recipe.action.template.is_empty()
+                                            || wiz.recipe.action.template
+                                                == "https://example.com/?q={text_url}"
+                                        {
+                                            wiz.recipe.action.template = match key {
+                                                "open_url" => {
+                                                    "https://example.com/?q={text_url}".to_owned()
+                                                }
+                                                "run_command" => "echo {text}".to_owned(),
+                                                _ => "{text}".to_owned(),
+                                            };
+                                        }
                                     }
                                 });
                             }
@@ -722,9 +786,24 @@ impl PluginManagerWindow {
                     }
                     2 => {
                         widgets::group(ui, |ui| {
-                            Row::new("Button name").show(ui, |ui, named| {
-                                named(ui.add(widgets::field(&mut wiz.recipe.name, "Search MDN", 240.0)));
-                            });
+                            Row::new("Button label")
+                                .help("Shown in the popup tooltip and Plugin Manager.")
+                                .show(ui, |ui, named| {
+                                    named(ui.add(widgets::field(
+                                        &mut wiz.recipe.tooltip,
+                                        "Search MDN",
+                                        240.0,
+                                    )));
+                                });
+                            Row::new("Slug ID")
+                                .help("Alphanumeric, '-' or '_' only. Auto-filled from label if blank.")
+                                .show(ui, |ui, named| {
+                                    named(ui.add(widgets::field(
+                                        &mut wiz.recipe.name,
+                                        "search-mdn",
+                                        240.0,
+                                    )));
+                                });
                             Row::new("Icon").show(ui, |ui, _| {
                                 ui.horizontal(|ui| {
                                     icons::icon(ui, map_icon_name(&wiz.recipe.icon), 18.0, p.text);
@@ -776,25 +855,25 @@ impl PluginManagerWindow {
                         }
                     }
                     3 => {
-                        let (label, target) = match wiz.recipe.action.as_str() {
-                            "open_url" => ("URL template (use {q} for URL-encoded text):", &mut wiz.recipe.url),
-                            "run_command" => ("Command template (use {text} for selection):", &mut wiz.recipe.command),
-                            "notify" => ("Notification message template:", &mut wiz.recipe.message),
-                            _ => ("Output template:", &mut wiz.recipe.template),
+                        let label = match wiz.recipe.action.kind.as_str() {
+                            "open_url" => "URL template (use {text_url} for URL-encoded text):",
+                            "run_command" => "Command template (use {text} for selection):",
+                            "notify" => "Notification message template:",
+                            _ => "Output template:",
                         };
                         ui.label(label);
                         ui.add_space(4.0);
                         ui.add(
-                            egui::TextEdit::multiline(target)
+                            egui::TextEdit::multiline(&mut wiz.recipe.action.template)
                                 .font(egui::TextStyle::Monospace)
                                 .desired_width(f32::INFINITY)
                                 .desired_rows(5),
                         );
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
-                            for ph in ["{text}", "{q}", "{date}", "{time}", "{clipboard}"] {
+                            for ph in ["{text}", "{text_url}", "{text_upper}", "{text_lower}", "{text_trimmed}"] {
                                 if ui.add(Button::secondary(ph).small()).clicked() {
-                                    target.push_str(ph);
+                                    wiz.recipe.action.template.push_str(ph);
                                 }
                             }
                         });
@@ -828,11 +907,19 @@ impl PluginManagerWindow {
                     }
                     _ => {
                         widgets::group(ui, |ui| {
-                            Row::new("Name").show(ui, |ui, _| {
-                                ui.label(&wiz.recipe.name);
+                            Row::new("Label").show(ui, |ui, _| {
+                                ui.label(wiz.recipe.display_label());
+                            });
+                            Row::new("Slug ID").show(ui, |ui, _| {
+                                let preview_id = if wiz.recipe.name.trim().is_empty() {
+                                    slugify(&wiz.recipe.tooltip)
+                                } else {
+                                    slugify(&wiz.recipe.name)
+                                };
+                                widgets::mono(ui, &preview_id);
                             });
                             Row::new("Action").show(ui, |ui, _| {
-                                widgets::tag(ui, Tone::Neutral, &wiz.recipe.action);
+                                widgets::tag(ui, Tone::Neutral, &wiz.recipe.action.kind);
                             });
                             Row::new("Icon").show(ui, |ui, _| {
                                 widgets::mono(ui, &wiz.recipe.icon);
@@ -856,12 +943,24 @@ impl PluginManagerWindow {
                             wiz.error = None;
                         }
                     } else if ui.add(Button::primary("Save action").small()).clicked() {
-                        if wiz.recipe.name.trim().is_empty() {
-                            wiz.error = Some("Give this button a name first.".to_owned());
+                        let label_empty = wiz.recipe.tooltip.trim().is_empty();
+                        let name_empty = wiz.recipe.name.trim().is_empty();
+                        if label_empty && name_empty {
+                            wiz.error = Some("Give this button a label or ID first.".to_owned());
+                        } else if wiz.recipe.action.kind != "chain"
+                            && wiz.recipe.action.template.trim().is_empty()
+                        {
+                            wiz.error = Some("Enter a template for this action first.".to_owned());
                         } else {
                             let mut r = wiz.recipe.clone();
-                            if r.id.trim().is_empty() {
-                                r.id = slugify(&r.name);
+                            let raw_id = if r.name.trim().is_empty() {
+                                r.tooltip.clone()
+                            } else {
+                                r.name.clone()
+                            };
+                            r.name = slugify(&raw_id);
+                            if r.tooltip.trim().is_empty() {
+                                r.tooltip = r.name.clone();
                             }
                             if wiz.all_content_types {
                                 r.content_types.clear();
@@ -877,14 +976,18 @@ impl PluginManagerWindow {
         } else if let Some((existing, recipe)) = save_recipe {
             let dir = user_recipes_dir();
             let _ = fs::create_dir_all(&dir);
-            let target = existing.unwrap_or_else(|| dir.join(format!("{}.json", recipe.id)));
+            let target = match existing {
+                Some(path) => path,
+                None => unique_recipe_path(&dir, &recipe.name),
+            };
             match serde_json::to_string_pretty(&recipe) {
                 Ok(json) => {
                     if let Err(err) = fs::write(&target, format!("{json}\n")) {
                         self.toast = Some((Tone::Error, format!("Save recipe failed: {err}")));
                     } else {
                         self.wizard = None;
-                        self.toast = Some((Tone::Info, format!("Saved {}.", recipe.name)));
+                        self.toast =
+                            Some((Tone::Info, format!("Saved {}.", recipe.display_label())));
                         self.refresh_all();
                         trigger_daemon("reload-plugins");
                     }
@@ -918,24 +1021,68 @@ fn load_manifest() -> Vec<ManifestEntry> {
         .unwrap_or_default()
 }
 
-fn list_installed_py() -> Vec<String> {
+/// Extract `Plugin(name="...")` IDs declared in a Python plugin file, falling back
+/// to the file stem if no `Plugin(` declarations are found.
+pub(crate) fn plugin_ids_in_source(source: &str, filename: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut rest = source;
+    while let Some(pos) = rest.find("Plugin(") {
+        rest = &rest[pos + "Plugin(".len()..];
+        let window = &rest[..rest.len().min(256)];
+        for pat in ["name=\"", "name='"] {
+            if let Some(n_pos) = window.find(pat) {
+                let quote = pat.as_bytes()[pat.len() - 1] as char;
+                let after = &window[n_pos + pat.len()..];
+                if let Some(end) = after.find(quote) {
+                    let id = after[..end].trim();
+                    if !id.is_empty() && !ids.iter().any(|existing| existing == id) {
+                        ids.push(id.to_owned());
+                    }
+                }
+                break;
+            }
+        }
+    }
+    if ids.is_empty() {
+        ids.push(filename.trim_end_matches(".py").to_owned());
+    }
+    ids
+}
+
+fn list_installed_py() -> Vec<(String, Vec<String>)> {
     let dir = user_plugins_dir();
-    let Ok(entries) = fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
     };
-    let mut files: Vec<String> = entries
+    let mut files: Vec<(String, Vec<String>)> = entries
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with(".py") && !name.starts_with('_') {
-                Some(name)
+                let source = fs::read_to_string(e.path()).unwrap_or_default();
+                let ids = plugin_ids_in_source(&source, &name);
+                Some((name, ids))
             } else {
                 None
             }
         })
         .collect();
-    files.sort();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     files
+}
+
+fn unique_recipe_path(dir: &std::path::Path, slug: &str) -> PathBuf {
+    let base = dir.join(format!("{slug}.json"));
+    if !base.exists() {
+        return base;
+    }
+    for i in 2..1000 {
+        let candidate = dir.join(format!("{slug}-{i}.json"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    base
 }
 
 fn list_user_recipes() -> Vec<(PathBuf, RecipeData)> {
@@ -950,20 +1097,17 @@ fn list_user_recipes() -> Vec<(PathBuf, RecipeData)> {
             && let Ok(text) = fs::read_to_string(&p)
             && let Ok(mut data) = serde_json::from_str::<RecipeData>(&text)
         {
-            if data.id.is_empty() {
-                data.id = p
+            if data.name.is_empty() {
+                data.name = p
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or("recipe")
                     .to_owned();
             }
-            if data.name.is_empty() {
-                data.name = data.id.clone();
-            }
             out.push((p, data));
         }
     }
-    out.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+    out.sort_by(|a, b| a.1.display_label().cmp(b.1.display_label()));
     out
 }
 

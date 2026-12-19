@@ -429,8 +429,10 @@ pub fn repo_root() -> Option<PathBuf> {
         }
     }
     let data = data_dir();
-    if data.join("plugins_repo/manifest.json").is_file() {
-        return Some(data);
+    for candidate in [data.join("app"), data] {
+        if candidate.join("plugins_repo/manifest.json").is_file() {
+            return Some(candidate);
+        }
     }
     let cwd = std::env::current_dir().ok()?;
     if cwd.join("plugins_repo/manifest.json").is_file() {

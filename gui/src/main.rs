@@ -226,7 +226,10 @@ mod tests {
             st.apply(BubbleCommand::Token {
                 text: "Bonjour le monde".into(),
             });
-            st.apply(BubbleCommand::Done { error: None });
+            st.apply(BubbleCommand::Done {
+                text: None,
+                error: None,
+            });
         }
         let mut app = AiBubbleApp::new(state);
         let mut harness = Harness::builder()
@@ -418,5 +421,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn manifest_and_bundled_recipes_parse_cleanly() {
+        use crate::plugins_win::{ManifestEntry, RecipeData, plugin_ids_in_source};
+        use std::path::Path;
+
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let manifest_text =
+            std::fs::read_to_string(repo.join("plugins_repo/manifest.json")).unwrap();
+        let entries: Vec<ManifestEntry> = serde_json::from_str(&manifest_text).unwrap();
+        assert!(!entries.is_empty());
+
+        let mut recipe_count = 0usize;
+        for entry in &entries {
+            let filename = entry.filename();
+            assert!(!filename.is_empty(), "empty filename for {}", entry.title);
+            if entry.is_recipe() {
+                recipe_count += 1;
+                let path = repo.join("plugins_repo/recipes").join(filename);
+                assert!(path.is_file(), "missing bundled recipe {}", path.display());
+                let raw = std::fs::read_to_string(&path).unwrap();
+                let recipe: RecipeData = serde_json::from_str(&raw)
+                    .unwrap_or_else(|e| panic!("failed to parse {}: {e}", path.display()));
+                assert!(!recipe.name.is_empty());
+                assert!(!recipe.action.kind.is_empty());
+                assert!(!recipe.action.template.is_empty());
+            } else {
+                let path = repo.join("plugins_repo").join(filename);
+                assert!(path.is_file(), "missing bundled plugin {}", path.display());
+            }
+        }
+        assert!(recipe_count >= 5, "expected bundled recipes in manifest");
+
+        let editing =
+            std::fs::read_to_string(repo.join("plugins_repo/editing_actions.py")).unwrap();
+        let ids = plugin_ids_in_source(&editing, "editing_actions.py");
+        assert!(ids.contains(&"cut".to_owned()));
+        assert!(ids.contains(&"backspace".to_owned()));
     }
 }

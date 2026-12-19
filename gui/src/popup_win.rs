@@ -83,6 +83,7 @@ pub struct PopupState {
     pub dirty_viewport: bool,
     /// Opened by the hotkey: the layer-shell popup takes the keyboard.
     pub via_hotkey: bool,
+    pub egui_ctx: Option<egui::Context>,
 }
 
 impl Default for PopupState {
@@ -106,6 +107,7 @@ impl Default for PopupState {
             should_quit: false,
             dirty_viewport: false,
             via_hotkey: false,
+            egui_ctx: None,
         }
     }
 }
@@ -301,7 +303,20 @@ impl PopupApp {
             )
         });
 
-        let total = st.buttons.len();
+        let p = theme::palette(&ctx);
+        let row1_end = st.visible_row1_count();
+        let has_overflow = st.buttons.len() > row1_end;
+        let show_row2 = has_overflow && (st.overflow_mode == "wrap" || st.expanded);
+        let total = if show_row2 {
+            st.buttons.len()
+        } else {
+            row1_end
+        };
+        if let Some(sel) = st.selected
+            && sel >= total
+        {
+            st.selected = if total > 0 { Some(total - 1) } else { None };
+        }
         if right_key && total > 0 {
             st.selected = Some(match st.selected {
                 Some(idx) => (idx + 1) % total,
@@ -321,16 +336,13 @@ impl PopupApp {
 
         if enter
             && let Some(idx) = st.selected
+            && idx < total
             && let Some(btn) = st.buttons.get(idx)
         {
             invoked = Some((btn.id.clone(), shift_held));
             hide_now = true;
         }
 
-        let p = theme::palette(&ctx);
-        let row1_end = st.visible_row1_count();
-        let has_overflow = st.buttons.len() > row1_end;
-        let show_row2 = has_overflow && (st.overflow_mode == "wrap" || st.expanded);
         let button_size = st.button_size;
         let text_labels = st.text_labels;
         let selected = st.selected;
@@ -603,20 +615,30 @@ pub fn run(serve: bool) -> ExitCode {
                 {
                     let quit = matches!(cmd, PopupCommand::Quit);
                     st.apply_command(cmd);
+                    let ctx = st.egui_ctx.clone();
                     drop(st);
                     if let Some(w) = &waker {
                         w.wake();
+                    }
+                    if let Some(c) = ctx {
+                        c.request_repaint();
                     }
                     if quit {
                         break;
                     }
                 }
             }
-            if let Ok(mut st) = reader_state.lock() {
+            let ctx = if let Ok(mut st) = reader_state.lock() {
                 st.should_quit = true;
-            }
+                st.egui_ctx.clone()
+            } else {
+                None
+            };
             if let Some(w) = &waker {
                 w.wake();
+            }
+            if let Some(c) = ctx {
+                c.request_repaint();
             }
         });
     }
@@ -626,7 +648,7 @@ pub fn run(serve: bool) -> ExitCode {
     }
 
     let (init_size, init_pos, init_visible) = {
-        let st = state.lock().unwrap();
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
         (st.estimated_size(), Some(st.pos), st.visible)
     };
     let mut options = floating_options(APP_ID, init_size, init_pos, false);
@@ -638,6 +660,9 @@ pub fn run(serve: bool) -> ExitCode {
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
+            if let Ok(mut st) = app_state.lock() {
+                st.egui_ctx = Some(cc.egui_ctx.clone());
+            }
             Ok(Box::new(PopupApp::new(app_state, serve)))
         }),
     ) {

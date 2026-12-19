@@ -359,9 +359,9 @@ def _on_gtk_thread(fn, timeout_s: float, idle_add=None):
     import threading
 
     if idle_add is None:
-        from gi.repository import GLib
+        from ui import loop
 
-        idle_add = GLib.idle_add
+        idle_add = loop.idle_add
     done = threading.Event()
     box: dict = {}
 

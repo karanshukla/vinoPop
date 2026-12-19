@@ -47,8 +47,10 @@ jobs:
           toolchain: stable
 
       - name: Build the VinoUI frontend
+        env:
+          VINOPOP_VERSION: ${{ github.ref_name }}
         run: |
-          cargo build --release --locked --manifest-path gui/Cargo.toml
+          VINOPOP_VERSION="${VINOPOP_VERSION#v}" cargo build --release --locked --manifest-path gui/Cargo.toml
           mkdir -p dist
           install -m755 gui/target/release/vinopop-gui dist/vinopop-gui-x86_64-linux
           dist/vinopop-gui-x86_64-linux --version

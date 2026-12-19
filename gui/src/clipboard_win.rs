@@ -155,11 +155,18 @@ impl ClipboardWindow {
             )
         });
 
-        if esc && self.editor.is_none() && !self.show_guide {
-            self.finish(&ctx, ClipboardAction::Cancel);
-            return;
+        if esc {
+            if self.show_guide {
+                self.show_guide = false;
+                return;
+            }
+            if self.editor.is_none() {
+                self.finish(&ctx, ClipboardAction::Cancel);
+                return;
+            }
         }
-        if tab_key && self.editor.is_none() && !self.show_guide {
+        let modal_open = self.editor.is_some() || self.show_guide;
+        if tab_key && !modal_open {
             self.tab = match self.tab {
                 ClipboardTab::Recent => ClipboardTab::Snippets,
                 ClipboardTab::Snippets => ClipboardTab::Recent,
@@ -257,19 +264,19 @@ impl ClipboardWindow {
                             widgets::empty_state(ui, "No recent clipboard items.", |_| {});
                             return;
                         }
-                        if down_key {
-                            self.selected_idx = (self.selected_idx + 1).min(filtered.len() - 1);
-                        }
-                        if up_key && self.selected_idx > 0 {
-                            self.selected_idx -= 1;
-                        }
-                        if enter_key
-                            && self.editor.is_none()
-                            && let Some(item) = filtered.get(self.selected_idx)
-                        {
-                            action_to_emit = Some(ClipboardAction::PasteHistory {
-                                id: item.id.clone(),
-                            });
+                        self.selected_idx = self.selected_idx.min(filtered.len() - 1);
+                        if !modal_open {
+                            if down_key {
+                                self.selected_idx = (self.selected_idx + 1).min(filtered.len() - 1);
+                            }
+                            if up_key && self.selected_idx > 0 {
+                                self.selected_idx -= 1;
+                            }
+                            if enter_key && let Some(item) = filtered.get(self.selected_idx) {
+                                action_to_emit = Some(ClipboardAction::PasteHistory {
+                                    id: item.id.clone(),
+                                });
+                            }
                         }
 
                         widgets::group(ui, |ui| {
@@ -343,19 +350,19 @@ impl ClipboardWindow {
                             );
                             return;
                         }
-                        if down_key {
-                            self.selected_idx = (self.selected_idx + 1).min(filtered.len() - 1);
-                        }
-                        if up_key && self.selected_idx > 0 {
-                            self.selected_idx -= 1;
-                        }
-                        if enter_key
-                            && self.editor.is_none()
-                            && let Some(item) = filtered.get(self.selected_idx)
-                        {
-                            action_to_emit = Some(ClipboardAction::PasteSnippet {
-                                id: item.id.clone(),
-                            });
+                        self.selected_idx = self.selected_idx.min(filtered.len() - 1);
+                        if !modal_open {
+                            if down_key {
+                                self.selected_idx = (self.selected_idx + 1).min(filtered.len() - 1);
+                            }
+                            if up_key && self.selected_idx > 0 {
+                                self.selected_idx -= 1;
+                            }
+                            if enter_key && let Some(item) = filtered.get(self.selected_idx) {
+                                action_to_emit = Some(ClipboardAction::PasteSnippet {
+                                    id: item.id.clone(),
+                                });
+                            }
                         }
 
                         widgets::group(ui, |ui| {
