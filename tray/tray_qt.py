@@ -62,8 +62,11 @@ class TrayQt:
     def __init__(self) -> None:
         self._app = QApplication(sys.argv)
         self._app.setQuitOnLastWindowClosed(False)
+        # Qt 6 quits once a hidden QSystemTrayIcon drops its quit lock, and
+        # tray_idle_minutes hides it: only the daemon's "quit" ends this process.
+        self._app.setQuitLockEnabled(False)
         self._app.setApplicationName("vinopop-tray")
-        self._app.setDesktopFileName("vinopop")
+        self._app.setDesktopFileName("io.github.karanshukla.vinoPop")
 
         self._install_icon()
 
