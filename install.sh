@@ -35,6 +35,7 @@ LEGACY_FILES=(
 )
 PLUGIN_DIR="$CONFIG_HOME/vinopop/plugins"
 BIN_FILE="$HOME/.local/bin/vinopop"
+GUI_BIN_FILE="$HOME/.local/bin/vinopop-gui"
 # The interpreter the launchers run. The offline-AI packages usually live
 # in a venv, and /usr/bin/python3 can't see them, so prefer one.
 if [[ -n "${VINOPOP_PYTHON:-}" ]]; then
@@ -73,6 +74,10 @@ uninstall() {
     if [[ -f "$BIN_FILE" ]] && grep -q "vinoPop launcher" "$BIN_FILE"; then
         rm -v "$BIN_FILE"
     fi
+    if [[ -f "$GUI_BIN_FILE" ]]; then
+        rm -v "$GUI_BIN_FILE"
+    fi
+    if has kbuildsycoca6; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
     pkill -x vinopop 2>/dev/null || true
     pkill -i -f "python[0-9.]* .*(vinopop|linuxpop)/main\.py" 2>/dev/null || true
     pkill -f -- "${REPO_DIR}/main\.py" 2>/dev/null || true
@@ -252,17 +257,6 @@ image="$(image_kind)"
 # The distro's package names for a dependency.
 pkg() {
     case "$family:$1" in
-        fedora:gtk) echo "python3-gobject gtk4 libadwaita" ;;
-        arch:gtk) echo "python-gobject gtk4 libadwaita" ;;
-        suse:gtk) echo "python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1" ;;
-        *:gtk) echo "python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common" ;;
-        fedora:svg) echo "librsvg2" ;;
-        arch:svg) echo "librsvg" ;;
-        suse:svg) echo "gdk-pixbuf-loader-rsvg" ;;
-        *:svg) echo "librsvg2-common" ;;
-        fedora:layershell | arch:layershell) echo "gtk4-layer-shell" ;;
-        suse:layershell) echo "typelib-1_0-Gtk4LayerShell-1_0" ;;
-        *:layershell) echo "gir1.2-gtk4layershell-1.0" ;;
         arch:pyside6) echo "pyside6" ;;
         debian:pyside6) echo "python3-pyside6.qtwidgets python3-pyside6.qtsvg" ;;
         *:pyside6) echo "python3-pyside6" ;;
@@ -365,13 +359,27 @@ if ! "$PYTHON" -c "import Xlib" 2>/dev/null; then
         exit 1
     fi
 fi
-if [[ -f "$REPO_DIR/gui/Cargo.toml" ]] && has cargo; then
-    echo "[install] building VinoUI frontend (vinopop-gui)..."
+# The VinoUI frontend draws every window: a release ships it prebuilt in bin/,
+# a checkout builds it.
+build_gui() {
     cargo build --release --locked --manifest-path "$REPO_DIR/gui/Cargo.toml"
-    mkdir -p "$(dirname "$BIN_FILE")"
-    install -Dm755 "$REPO_DIR/gui/target/release/vinopop-gui" "$(dirname "$BIN_FILE")/vinopop-gui"
-elif ! has vinopop-gui && [[ ! -x "$REPO_DIR/gui/target/release/vinopop-gui" ]]; then
-    notes+=("vinopop-gui binary not found; install Rust (cargo) and run 'cargo build --release --manifest-path gui/Cargo.toml'")
+}
+if [[ -x "$REPO_DIR/bin/vinopop-gui" ]]; then
+    install -Dm755 "$REPO_DIR/bin/vinopop-gui" "$GUI_BIN_FILE"
+elif [[ -f "$REPO_DIR/gui/Cargo.toml" ]] && has cargo; then
+    echo "[install] building VinoUI frontend (vinopop-gui)..."
+    # rust-lld, the default linker since Rust 1.90, has crashed linking build
+    # scripts: one retry with the system linker.
+    if ! build_gui; then
+        echo "[install] build failed; retrying with the system linker"
+        RUSTFLAGS="${RUSTFLAGS:-} -C linker-features=-lld" build_gui
+    fi
+    install -Dm755 "$REPO_DIR/gui/target/release/vinopop-gui" "$GUI_BIN_FILE"
+elif [[ -x "$REPO_DIR/gui/target/release/vinopop-gui" ]]; then
+    install -Dm755 "$REPO_DIR/gui/target/release/vinopop-gui" "$GUI_BIN_FILE"
+else
+    echo "[install] missing vinopop-gui, which draws vinoPop's windows: install Rust (https://rustup.rs) and run install.sh again to build it"
+    exit 1
 fi
 for note in "${notes[@]}"; do
     echo "[install] note: $note"
@@ -427,6 +435,9 @@ X-GNOME-UsesNotifications=true
 EOF
 chmod +x "$APP_FILE"
 update-desktop-database "$APPS_DIR" 2>/dev/null || true
+# KDE's launcher search and taskbar read their own cache, which doesn't see a
+# new .desktop file until it's rebuilt.
+if has kbuildsycoca6; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
 
 # `vinopop` on PATH, with the same interpreter the launchers use.
 cat > "$BIN_FILE" <<EOF

@@ -104,6 +104,14 @@ main() {
     [ -n "$tarball" ] || die "the release's SHA256SUMS lists no vinopop tarball"
     fetch "$tarball"
     fetch get.sh
+    # The VinoUI frontend, prebuilt for this machine when the release has one;
+    # install.sh otherwise builds it with cargo, or says what's missing.
+    local gui="vinopop-gui-$(uname -m)-linux"
+    if awk '{ sub(/^\*/, "", $2); print $2 }' "$WORK/SHA256SUMS" | grep -qxF "$gui"; then
+        fetch "$gui"
+    else
+        gui=""
+    fi
     echo "checksums verified"
 
     local version="${tarball#vinopop-}"
@@ -114,6 +122,9 @@ main() {
     mkdir "$dest.new"
     tar -xzf "$WORK/$tarball" -C "$dest.new" --strip-components=1 --no-same-owner
     [ "$(cat "$dest.new/VERSION" 2>/dev/null)" = "$version" ] || die "$tarball isn't the $version release"
+    if [ -n "$gui" ]; then
+        install -Dm755 "$WORK/$gui" "$dest.new/bin/vinopop-gui"
+    fi
     rm -rf "$dest"
     mv "$dest.new" "$dest"
 

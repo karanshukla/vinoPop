@@ -8,14 +8,9 @@ from pathlib import Path
 
 import pytest
 
-gi = pytest.importorskip("gi")
+pytest.importorskip("gi")
 pytest.importorskip("Xlib")
-try:
-    gi.require_version("Gtk", "4.0")
-    gi.require_version("Adw", "1")
-    from gi.repository import Adw, GLib, Gtk  # noqa: F401
-except (ImportError, ValueError):
-    pytest.skip("needs GTK 4 + libadwaita", allow_module_level=True)
+from gi.repository import GLib  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 APP_ID = "io.github.karanshukla.vinoPop"
@@ -24,18 +19,29 @@ APP_ID = "io.github.karanshukla.vinoPop"
 @pytest.fixture
 def installed(tmp_path):
     checkout = tmp_path / 'my $HOME `x` "q" it\'s 100%'
-    skip = shutil.ignore_patterns(".git", ".venv", "__pycache__", ".*_cache", "tests", "docs")
+    skip = shutil.ignore_patterns(
+        ".git", ".venv", "__pycache__", ".*_cache", "tests", "docs", "target"
+    )
     shutil.copytree(REPO, checkout, ignore=skip)
 
     # The clipboard tools install.sh checks for, and a python reached by a
     # bare name on PATH (VINOPOP_PYTHON=python3.12 style)
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    for tool in ("xclip", "xdg-open", "wl-copy", "wl-paste"):
+    # pkill: uninstall stops running vinoPops, and must not reach the real one
+    for tool in ("xclip", "xdg-open", "wl-copy", "wl-paste", "pkill"):
         (stubs / tool).write_text("#!/bin/sh\n")
         (stubs / tool).chmod(0o755)
     (stubs / "vinopop-test-python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
     (stubs / "vinopop-test-python").chmod(0o755)
+    # install.sh builds the VinoUI frontend when cargo is on PATH: a stub that
+    # leaves a placeholder binary where `cargo build --release` would
+    (stubs / "cargo").write_text(
+        '#!/bin/sh\nfor a; do [ "$prev" = --manifest-path ] && m="$a"; prev="$a"; done\n'
+        'd="$(dirname "$m")/target/release"; mkdir -p "$d"\n'
+        'printf "#!/bin/sh\\n" > "$d/vinopop-gui"; chmod +x "$d/vinopop-gui"\n'
+    )
+    (stubs / "cargo").chmod(0o755)
 
     home = tmp_path / "home"
     home.mkdir()
@@ -100,8 +106,11 @@ def test_uninstall_purge_leaves_nothing_behind(installed):
     mime_cache = home / ".local/share/applications/mimeinfo.cache"
     if mime_cache.exists():
         assert APP_ID not in mime_cache.read_text()
+    # KDE's service cache (kbuildsycoca6) is the desktop's, rebuilt without vinoPop
     leftover = sorted(
-        str(p.relative_to(home)) for p in home.rglob("*") if not p.is_dir() and p != mime_cache
+        str(p.relative_to(home))
+        for p in home.rglob("*")
+        if not p.is_dir() and p != mime_cache and not p.name.startswith("ksycoca")
     )
     assert leftover == []
 
@@ -136,3 +145,33 @@ def test_a_checkout_install_replaces_a_release_one(installed):
     # Not the release's to take: user data, and the venv VINOPOP_PYTHON can reuse.
     assert (root / "venv").is_dir()
     assert (root / "snippets.json").is_file()
+
+
+def test_without_the_frontend_or_cargo_it_stops_and_says_why(tmp_path):
+    checkout = tmp_path / "checkout"
+    skip = shutil.ignore_patterns(
+        ".git", ".venv", "__pycache__", ".*_cache", "tests", "docs", "target"
+    )
+    shutil.copytree(REPO, checkout, ignore=skip)
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    for tool in ("xclip", "xdg-open", "wl-copy", "wl-paste", "pkill"):
+        (stubs / tool).write_text("#!/bin/sh\n")
+        (stubs / tool).chmod(0o755)
+    (stubs / "vinopop-test-python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    (stubs / "vinopop-test-python").chmod(0o755)
+    no_cargo = [d for d in os.environ["PATH"].split(os.pathsep) if not (Path(d) / "cargo").exists()]
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {
+        "HOME": str(home),
+        "PATH": os.pathsep.join([str(stubs), *no_cargo]),
+        "VINOPOP_PYTHON": "vinopop-test-python",
+    }
+    result = subprocess.run(
+        ["bash", str(checkout / "install.sh")], env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 1
+    assert "missing vinopop-gui" in result.stdout
+    # No launchers that would start a vinoPop with no windows.
+    assert not (home / ".local/share/applications" / f"{APP_ID}.desktop").exists()
