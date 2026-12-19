@@ -36,16 +36,22 @@ def test_plugin_manager_dialog_spawns_vinopop_gui() -> None:
         spawn.assert_called_once_with(["plugins", "--tab", "order"])
 
 
-def test_gui_env_sets_x11_backend_for_floating_windows_on_xwayland() -> None:
+def test_floating_windows_run_on_xwayland() -> None:
+    """winit chooses Wayland whenever WAYLAND_DISPLAY is set, and a Wayland
+    toplevel can't be placed or hidden: only its absence picks X11."""
     with mock.patch.dict(
         "os.environ",
         {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"},
         clear=True,
     ):
         env = gui_bridge.gui_env(floating=True)
-        assert env["WINIT_UNIX_BACKEND"] == "x11"
-        env_std = gui_bridge.gui_env(floating=False)
-        assert "WINIT_UNIX_BACKEND" not in env_std
+        assert "WAYLAND_DISPLAY" not in env and env["DISPLAY"] == ":0"
+        assert gui_bridge.gui_env(floating=False)["WAYLAND_DISPLAY"] == "wayland-0"
+
+
+def test_a_wayland_only_session_keeps_wayland_for_floating_windows() -> None:
+    with mock.patch.dict("os.environ", {"WAYLAND_DISPLAY": "wayland-0"}, clear=True):
+        assert gui_bridge.gui_env(floating=True)["WAYLAND_DISPLAY"] == "wayland-0"
 
 
 def test_runtime_code_has_no_gtk4_or_adwaita_imports() -> None:

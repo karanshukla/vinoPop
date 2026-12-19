@@ -2957,11 +2957,17 @@ dependencies = [
 name = "vinopop-gui"
 version = "1.8.4"
 dependencies = [
+ "glutin",
  "image",
+ "libc",
+ "raw-window-handle",
  "serde",
  "serde_json",
+ "smithay-client-toolkit 0.19.2",
  "tempfile",
  "vino-user-interface",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]

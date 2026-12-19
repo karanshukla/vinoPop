@@ -37,33 +37,42 @@ def gui_env(*, floating: bool = False) -> dict[str, str]:
     """Environment for `vinopop-gui`, enabling XWayland positioning for floating popups."""
     env = os.environ.copy()
     env.setdefault("VINOPOP_REPO_DIR", str(_REPO_ROOT))
-    if (
-        floating
-        and not env.get("WINIT_UNIX_BACKEND")
-        and env.get("WAYLAND_DISPLAY")
-        and env.get("DISPLAY")
-    ):
-        # Wayland xdg_toplevel cannot place floating bars at arbitrary (x, y);
-        # XWayland allows exact cursor/selection anchoring.
-        env["WINIT_UNIX_BACKEND"] = "x11"
+    if floating and env.get("WAYLAND_DISPLAY") and env.get("DISPLAY"):
+        # A Wayland toplevel can neither place itself at (x, y) nor hide, so
+        # floating bars run on XWayland. winit 0.29+ ignores
+        # WINIT_UNIX_BACKEND and picks Wayland whenever WAYLAND_DISPLAY is set
+        # (pinned by `tests/test_settings_gui.py::test_floating_windows_run_on_xwayland`).
+        env.pop("WAYLAND_DISPLAY")
     return env
 
 
+def reap(proc: subprocess.Popen[str], timeout: float = 5.0) -> None:
+    """Collect an exited `vinopop-gui`, so it doesn't linger as a zombie."""
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def spawn_window(args: list[str], *, floating: bool = False) -> subprocess.Popen[str] | None:
-    """Launch a non-blocking `vinopop-gui` window."""
+    """Launch a non-blocking `vinopop-gui` window. Its stderr goes to the
+    daemon's, so a window that fails says why in the log."""
     cmd = [find_gui_binary(), *args]
     try:
-        return subprocess.Popen(
+        proc = subprocess.Popen(
             cmd,
             env=gui_env(floating=floating),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
             text=True,
         )
     except OSError as exc:
         log.error("failed to launch %s: %s", cmd, exc)
         return None
+    threading.Thread(
+        target=proc.wait, daemon=True, name=f"vinopop-gui-{args[0] if args else 'settings'}"
+    ).start()
+    return proc
 
 
 def run_dialog(
@@ -120,14 +129,15 @@ class PersistentPopupClient:
             return True
         cmd = [find_gui_binary(), "popup", "--serve"]
         try:
+            # Not floating=True: the popup picks wlr-layer-shell itself, and
+            # falls back to XWayland when the compositor has none.
             self._proc = subprocess.Popen(
                 cmd,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
                 text=True,
                 bufsize=1,
-                env=gui_env(floating=True),
+                env=gui_env(),
             )
         except OSError as exc:
             log.error("failed to start vinopop-gui popup --serve: %s", exc)
@@ -159,6 +169,7 @@ class PersistentPopupClient:
                 self._on_open_plugin_order()
             elif ev == "hidden" and self._on_hidden is not None:
                 self._on_hidden()
+        reap(proc)
 
     def send(self, command: dict[str, Any]) -> bool:
         with self._lock:

@@ -6,6 +6,7 @@
 mod ai_bubble_win;
 mod clipboard_win;
 mod dialogs;
+mod layer_popup;
 mod onboarding_win;
 mod plugins_win;
 mod popup_win;

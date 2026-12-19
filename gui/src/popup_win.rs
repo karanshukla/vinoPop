@@ -81,6 +81,8 @@ pub struct PopupState {
     pub pending_theme: Option<String>,
     pub should_quit: bool,
     pub dirty_viewport: bool,
+    /// Opened by the hotkey: the layer-shell popup takes the keyboard.
+    pub via_hotkey: bool,
 }
 
 impl Default for PopupState {
@@ -103,6 +105,7 @@ impl Default for PopupState {
             pending_theme: None,
             should_quit: false,
             dirty_viewport: false,
+            via_hotkey: false,
         }
     }
 }
@@ -125,6 +128,7 @@ impl PopupState {
             } => {
                 self.buttons = buttons;
                 self.pos = [x, y];
+                self.via_hotkey = via_hotkey;
                 self.selected = if via_hotkey && !self.buttons.is_empty() {
                     Some(0)
                 } else {
@@ -200,6 +204,11 @@ pub struct PopupApp {
     pub state: Arc<Mutex<PopupState>>,
     pub emitted: Vec<PopupEvent>,
     serve_mode: bool,
+    /// Keep events back until [`Self::release_events`]: the layer-shell
+    /// backend sends a click only once the bar is gone, so the action's
+    /// keystrokes reach the app underneath, not the bar.
+    pub hold_events: bool,
+    held: Vec<String>,
 }
 
 impl PopupApp {
@@ -208,16 +217,29 @@ impl PopupApp {
             state,
             emitted: Vec::new(),
             serve_mode,
+            hold_events: false,
+            held: Vec::new(),
         }
     }
 
     fn emit(&mut self, ev: PopupEvent) {
         if let Ok(line) = serde_json::to_string(&ev) {
-            let mut out = io::stdout().lock();
-            let _ = writeln!(out, "{line}");
-            let _ = out.flush();
+            if self.hold_events {
+                self.held.push(line);
+            } else {
+                write_event_line(&line);
+            }
         }
-        self.emitted.push(ev);
+        if cfg!(test) {
+            self.emitted.push(ev);
+        }
+    }
+
+    /// Send the events [`Self::hold_events`] kept back.
+    pub fn release_events(&mut self) {
+        for line in std::mem::take(&mut self.held) {
+            write_event_line(&line);
+        }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
@@ -315,13 +337,16 @@ impl PopupApp {
         let buttons = st.buttons.clone();
         let overflow_mode = st.overflow_mode.clone();
 
-        egui::CentralPanel::default()
+        let content = egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
                     .fill(p.surface)
                     .stroke(egui::Stroke::new(1.0, p.rule_strong))
                     .corner_radius(10.0)
-                    .inner_margin(egui::Margin::symmetric(8, 6)),
+                    .inner_margin(egui::Margin::symmetric(
+                        POPUP_PAD_X as i8,
+                        POPUP_PAD_Y as i8,
+                    )),
             )
             .show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -385,8 +410,25 @@ impl PopupApp {
                             }
                         });
                     }
-                });
-            });
+                })
+                .response
+                .rect
+                .size()
+            })
+            .inner;
+
+        // estimated_size() only guesses: fit the window to what was drawn, or
+        // buttons past its right edge are cut off.
+        if !hide_now {
+            let want = egui::vec2(
+                (content.x + 2.0 * (POPUP_PAD_X + 1.0)).ceil(),
+                (content.y + 2.0 * (POPUP_PAD_Y + 1.0)).ceil(),
+            );
+            let have = ctx.content_rect().size();
+            if (want - have).abs().max_elem() > 1.0 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(want));
+            }
+        }
 
         if hide_now {
             st.visible = false;
@@ -411,6 +453,12 @@ impl PopupApp {
 
         ctx.request_repaint_after(Duration::from_millis(120));
     }
+}
+
+fn write_event_line(line: &str) {
+    let mut out = io::stdout().lock();
+    let _ = writeln!(out, "{line}");
+    let _ = out.flush();
 }
 
 fn draw_popup_button(
@@ -504,9 +552,32 @@ impl eframe::App for PopupApp {
     }
 }
 
+/// The bar's frame padding (plus its 1 px stroke on each side).
+const POPUP_PAD_X: f32 = 8.0;
+const POPUP_PAD_Y: f32 = 6.0;
+
 pub fn run(serve: bool) -> ExitCode {
     let store = SettingsStore::load();
     let theme_pref = store.get_str("theme", "dark");
+
+    // Decided before any thread starts: falling back to XWayland means
+    // clearing WAYLAND_DISPLAY, which winit reads to pick its backend.
+    let layer = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        match crate::layer_popup::Backend::connect() {
+            Ok(backend) => Some(backend),
+            Err(why) => {
+                eprintln!("[vinopop-gui] popup on XWayland: {why}");
+                if std::env::var_os("DISPLAY").is_some() {
+                    // SAFETY: single-threaded so far; nothing else reads the environment.
+                    unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
+                }
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let waker = layer.as_ref().map(crate::layer_popup::Backend::waker);
     let state = Arc::new(Mutex::new(PopupState::default()));
 
     if !serve {
@@ -519,6 +590,7 @@ pub fn run(serve: bool) -> ExitCode {
         }
     } else {
         let reader_state = Arc::clone(&state);
+        let waker = waker.clone();
         std::thread::spawn(move || {
             let stdin = io::stdin();
             for line in stdin.lock().lines().map_while(Result::ok) {
@@ -531,6 +603,10 @@ pub fn run(serve: bool) -> ExitCode {
                 {
                     let quit = matches!(cmd, PopupCommand::Quit);
                     st.apply_command(cmd);
+                    drop(st);
+                    if let Some(w) = &waker {
+                        w.wake();
+                    }
                     if quit {
                         break;
                     }
@@ -539,7 +615,14 @@ pub fn run(serve: bool) -> ExitCode {
             if let Ok(mut st) = reader_state.lock() {
                 st.should_quit = true;
             }
+            if let Some(w) = &waker {
+                w.wake();
+            }
         });
+    }
+
+    if let Some(backend) = layer {
+        return backend.run(PopupApp::new(state, serve), &theme_pref);
     }
 
     let (init_size, init_pos, init_visible) = {
