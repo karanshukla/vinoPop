@@ -1,4 +1,4 @@
-# vinopop-plugin-version: 4
+# vinopop-plugin-version: 5
 """Read the selection aloud, offline, with vinoSpeak.
 
 Kokoro-82M on the NPU through OpenVINO GenAI (GPU or CPU when there's no

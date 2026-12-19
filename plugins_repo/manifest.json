@@ -14,7 +14,7 @@
   },
   {
     "file": "translate.py",
-    "version": 2,
+    "version": 3,
     "title": "Translate",
     "description": "Translate selected text offline in a bubble with a language picker.",
     "category": "AI",
@@ -27,7 +27,7 @@
   },
   {
     "file": "speak.py",
-    "version": 4,
+    "version": 5,
     "title": "Read aloud",
     "description": "Read selected text aloud offline with vinoSpeak's Kokoro voice.",
     "category": "AI",
@@ -65,7 +65,7 @@
   },
   {
     "file": "large_type.py",
-    "version": 2,
+    "version": 3,
     "title": "Large type",
     "description": "Display selected text in giant fullscreen type.",
     "category": "Productivity",
@@ -77,7 +77,7 @@
   },
   {
     "file": "clipboard_history.py",
-    "version": 6,
+    "version": 7,
     "title": "Clipboard history & snippets",
     "description": "Browse recent text and image copies, plus reusable snippets with triggers and variables.",
     "category": "Snippets & Clipboard",

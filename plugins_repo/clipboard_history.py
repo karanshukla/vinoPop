@@ -1,4 +1,4 @@
-# vinopop-plugin-version: 6
+# vinopop-plugin-version: 7
 """Clipboard history + snippets picker.
 
 Two backing stores:

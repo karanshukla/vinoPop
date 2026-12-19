@@ -1,4 +1,4 @@
-# vinopop-plugin-version: 2
+# vinopop-plugin-version: 3
 """Display the selection in giant text on screen via VinoUI (`vinopop-gui large-type`)."""
 
 from __future__ import annotations

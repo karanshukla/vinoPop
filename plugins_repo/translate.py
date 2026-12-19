@@ -1,4 +1,4 @@
-# vinopop-plugin-version: 2
+# vinopop-plugin-version: 3
 """Translate the selection in place, offline, using the VinoUI AI Result Bubble."""
 
 from __future__ import annotations
