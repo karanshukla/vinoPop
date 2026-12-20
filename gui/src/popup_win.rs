@@ -183,24 +183,29 @@ impl PopupState {
 
     pub fn estimated_size(&self) -> [f32; 2] {
         let count = self.visible_row1_count().max(1);
-        let item_w = if self.text_labels {
-            self.button_size + 78.0
-        } else {
-            self.button_size + 14.0
-        };
         let has_overflow = self.buttons.len() > self.max_buttons;
         let extra_slot = if has_overflow && self.overflow_mode != "wrap" {
             1
         } else {
             0
         };
-        let cols = (count + extra_slot).min(12) as f32;
+        let row1_w: f32 = if self.text_labels && !self.buttons.is_empty() {
+            let btns_w: f32 = self.buttons[..self.visible_row1_count()]
+                .iter()
+                .map(|b| self.button_size + 24.0 + b.label.chars().count() as f32 * 7.4)
+                .sum();
+            btns_w + (extra_slot as f32) * (self.button_size + 18.0) + 24.0
+        } else {
+            let cols = (count + extra_slot).min(12) as f32;
+            cols * (self.button_size + 16.0) + 20.0
+        };
         let rows = if has_overflow && (self.overflow_mode == "wrap" || self.expanded) {
             2.0
         } else {
             1.0
         };
-        let w = (cols * item_w + 18.0).clamp(120.0, 760.0);
+        let max_w = if self.text_labels { 1400.0 } else { 760.0 };
+        let w = row1_w.clamp(120.0, max_w);
         let h = rows * (self.button_size + 16.0) + 14.0;
         [w, h]
     }
@@ -591,9 +596,22 @@ fn draw_popup_button(
     p: &theme::Palette,
 ) -> bool {
     let glyph = crate::state::map_action_glyph(&spec.icon);
-    let pad = egui::vec2(6.0, 5.0);
-    let desired = if text_labels {
-        egui::vec2(icon_size + 72.0, icon_size + pad.y * 2.0)
+    let pad = egui::vec2(7.0, 5.0);
+    let label_gap = 6.0;
+    let label_galley = if text_labels {
+        Some(ui.painter().layout_no_wrap(
+            spec.label.clone(),
+            egui::FontId::proportional(12.5),
+            p.text,
+        ))
+    } else {
+        None
+    };
+    let desired = if let Some(ref galley) = label_galley {
+        egui::vec2(
+            pad.x + icon_size + label_gap + galley.size().x.ceil() + pad.x,
+            icon_size + pad.y * 2.0,
+        )
     } else {
         egui::vec2(icon_size + pad.x * 2.0, icon_size + pad.y * 2.0)
     };
@@ -676,14 +694,12 @@ fn draw_popup_button(
             );
         }
     }
-    if text_labels {
-        ui.painter().text(
-            egui::pos2(icon_rect.right() + 5.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            &spec.label,
-            egui::FontId::proportional(12.5),
-            p.text,
+    if let Some(galley) = label_galley {
+        let pos = egui::pos2(
+            icon_rect.right() + label_gap,
+            rect.center().y - galley.size().y * 0.5,
         );
+        ui.painter().galley(pos, galley, p.text);
     }
     let tip = if spec.tooltip.is_empty() {
         spec.label.as_str()
