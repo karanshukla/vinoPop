@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -40,6 +41,8 @@ def gui_env(*, floating: bool = False) -> dict[str, str]:
     """Environment for `vinopop-gui`, enabling XWayland positioning for floating popups."""
     env = os.environ.copy()
     env.setdefault("VINOPOP_REPO_DIR", str(_REPO_ROOT))
+    if sys.executable:
+        env.setdefault("VINOPOP_PYTHON", sys.executable)
     repo_bin = _REPO_ROOT / "vinopop"
     if repo_bin.is_file() and os.access(repo_bin, os.X_OK):
         env.setdefault("VINOPOP_BIN", str(repo_bin))

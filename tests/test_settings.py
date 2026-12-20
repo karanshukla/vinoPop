@@ -247,3 +247,21 @@ def test_reset_does_not_alias_mutable_defaults(tmp_path):
     s.reset_to_defaults()
     assert "snippet_variables" not in s._data
     assert DEFAULTS["snippet_variables"] == {}
+
+
+def test_reload_if_changed_picks_up_external_gui_writes(tmp_path):
+    import os
+
+    path = tmp_path / "settings.json"
+    s = Settings(path)
+    s.save()
+    assert s.get("icon_style") == "color"
+
+    # Simulate vinopop-gui settings writing an updated settings.json externally.
+    path.write_text(json.dumps({"_settings_version": 1, "icon_style": "glyph"}))
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+    assert s.reload_if_changed() is True
+    assert s.get("icon_style") == "glyph"
+    assert s.reload_if_changed() is False

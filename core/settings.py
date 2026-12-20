@@ -141,10 +141,26 @@ class Settings:
         self._data: dict[str, Any] = {}
         # Set when reload() migrated the file; ensure_written() saves it.
         self._migrated = False
+        self._mtime_ns: int | None = None
         self.reload()
+
+    def _stat_mtime_ns(self) -> int | None:
+        try:
+            return self.path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def reload_if_changed(self) -> bool:
+        """Reload from disk if another process (e.g. vinopop-gui settings) updated the file."""
+        cur = self._stat_mtime_ns()
+        if cur is not None and cur != self._mtime_ns:
+            self.reload()
+            return True
+        return False
 
     def reload(self) -> None:
         self._data = {}
+        self._mtime_ns = self._stat_mtime_ns()
         if self.path.is_file():
             make_private(self.path)  # files from older versions were 0644
             try:
@@ -227,6 +243,7 @@ class Settings:
             merged[VERSION_KEY] = SETTINGS_VERSION
         self._migrated = False
         write_json(self.path, merged, private=True)
+        self._mtime_ns = self._stat_mtime_ns()
 
     def reset_to_defaults(self) -> None:
         """Put every preference back to its default and save. Keys in
@@ -270,4 +287,6 @@ def get_settings() -> Settings:
         _singleton = Settings()
         if write_defaults:
             _singleton.ensure_written()
+    else:
+        _singleton.reload_if_changed()
     return _singleton

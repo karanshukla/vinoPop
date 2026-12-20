@@ -94,9 +94,24 @@ pub fn vinopop_bin() -> String {
 /// Send a `--trigger <action>` signal to the running `vinoPop` daemon in the background.
 pub fn trigger_daemon(action: &str) {
     let bin = vinopop_bin();
+    let py = std::env::var("VINOPOP_PYTHON")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
     let action = action.to_owned();
     std::thread::spawn(move || {
-        let _ = Command::new(bin).args(["--trigger", &action]).status();
+        // When `VINOPOP_BIN` points at the repo's Python `vinopop` script, run it
+        // with `VINOPOP_PYTHON` so venv/system-site-packages (GLib/Gio) match the daemon.
+        let is_py_script = fs::read(&bin).ok().is_some_and(|b| {
+            b.starts_with(b"#!") && b[..b.len().min(64)].windows(6).any(|w| w == b"python")
+        });
+        let status = if let (true, Some(python)) = (is_py_script, py) {
+            Command::new(python)
+                .args([&bin, "--trigger", &action])
+                .status()
+        } else {
+            Command::new(&bin).args(["--trigger", &action]).status()
+        };
+        let _ = status;
     });
 }
 
