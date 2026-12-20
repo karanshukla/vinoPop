@@ -1,4 +1,4 @@
-# vinopop-plugin-version: 3
+# vinopop-plugin-version: 4
 """Translate the selection in place, offline, using the VinoUI AI Result Bubble."""
 
 from __future__ import annotations
@@ -68,14 +68,18 @@ def _translate(text: str) -> None:
     state = {"code": _target_lang()}
 
     def _run(sink) -> None:
-        ai_worker.run_into(sink, "translate", text, lang=_ENGLISH_NAME[state["code"]])
+        try:
+            ai_worker.run_into(sink, "translate", text, lang=_ENGLISH_NAME[state["code"]])
+        except Exception as exc:  # noqa: BLE001 - shown in bubble, logged in full
+            log.exception("[translate] run failed")
+            sink.push_done(error=f"Translation failed: {exc}")
 
     def _on_lang_change(code: str, bubble) -> None:
         if code not in _ENGLISH_NAME or code == state["code"]:
             return
         state["code"] = code
         _save_target_lang(code)
-        new_sink = bubble.restart()
+        new_sink = bubble.restart("Translating…")
         threading.Thread(target=_run, args=(new_sink,), daemon=True).start()
 
     languages = [(code, label) for code, label, _name in _LANGS]

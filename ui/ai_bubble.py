@@ -94,7 +94,7 @@ class ResultBubble:
                 stdout=subprocess.PIPE,
                 text=True,
                 bufsize=1,
-                env=gui_env(floating=True),
+                env=gui_env(floating=False),
             )
         except OSError as exc:
             log.error("failed to launch vinopop-gui ai-bubble: %s", exc)
@@ -150,10 +150,24 @@ class ResultBubble:
                         pass
                 elif kind == "replace" and self._on_replace is not None:
                     text = str(ev.get("text") or "")
-                    threading.Thread(target=self._on_replace, args=(text,), daemon=True).start()
+                    on_replace = self._on_replace
+
+                    def _delayed_replace(
+                        t: str = text, cb: Callable[[str], None] = on_replace
+                    ) -> None:
+                        import time
+
+                        time.sleep(0.12)
+                        cb(t)
+
+                    threading.Thread(target=_delayed_replace, daemon=True).start()
                 elif kind == "lang_changed" and self._on_lang_change is not None:
                     code = str(ev.get("code") or "")
-                    self._on_lang_change(code, self)
+                    try:
+                        self._on_lang_change(code, self)
+                    except Exception as exc:  # noqa: BLE001 - keep event loop alive and show error
+                        log.exception("[ai_bubble] lang_changed %r failed", code)
+                        self.push_done(error=f"Language switch failed: {exc}")
                 elif kind == "closed":
                     break
         finally:

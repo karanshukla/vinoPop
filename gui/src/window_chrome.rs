@@ -87,7 +87,33 @@ pub fn standard_options(
     }
 }
 
-/// NativeOptions for an undecorated floating overlay (Popup bar, AI Result Bubble).
+/// VinoUI `NativeOptions` for a regular desktop window (draggable, minimizable, closeable,
+/// taskbar-visible) with a fixed size (non-resizable).
+pub fn fixed_window_options(
+    app_id: &str,
+    size: [f32; 2],
+    pos: Option<[f32; 2]>,
+    app_title_bar: bool,
+) -> eframe::NativeOptions {
+    let mut builder = egui::ViewportBuilder::default()
+        .with_app_id(app_id)
+        .with_inner_size(size)
+        .with_resizable(false);
+    if let Some(p) = pos {
+        builder = builder.with_position(p);
+    }
+    let viewport = window::viewport(builder, app_title_bar);
+    eframe::NativeOptions {
+        viewport,
+        glow_options: egui_glow::GlowConfiguration {
+            vsync: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// NativeOptions for an undecorated floating overlay (Popup bar).
 pub fn floating_options(
     app_id: &str,
     size: [f32; 2],

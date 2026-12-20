@@ -195,7 +195,12 @@ impl ClipboardWindow {
                     widgets::window_title(ui, "Clipboard & Snippets", hdr.text);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.chrome.app_title_bar {
-                            window::controls(ui);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(window::controls_width(), window::BUTTON),
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                window::controls,
+                            );
+                            ui.add_space(6.0);
                         }
                         if ui.add(Button::ghost("Guide").small()).clicked() {
                             self.show_guide = !self.show_guide;

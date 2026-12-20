@@ -14,7 +14,7 @@
   },
   {
     "file": "translate.py",
-    "version": 3,
+    "version": 4,
     "title": "Translate",
     "description": "Translate selected text offline in a bubble with a language picker.",
     "category": "AI",

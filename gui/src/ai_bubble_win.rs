@@ -1,21 +1,23 @@
-//! Floating AI Result Bubble (`ai-bubble`) built with VinoUI.
+//! AI Result Window (`ai-bubble`) built with VinoUI.
 //!
-//! Reads JSON-lines updates on stdin (`init`, `status`, `token`, `done`, `warn`, `close`)
-//! and emits JSON-lines events on stdout (`copy`, `replace`, `lang_changed`, `closed`).
+//! Behaves as a regular VinoUI desktop window (draggable, minimizable, closeable)
+//! with fixed dimensions. Reads JSON-lines updates on stdin
+//! (`init`, `status`, `token`, `done`, `warn`, `reset`, `close`) and emits
+//! JSON-lines events on stdout (`copy`, `replace`, `lang_changed`, `closed`).
 
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use vino_ui::eframe::{self, egui};
 use vino_ui::icons::Icon;
-use vino_ui::theme;
 use vino_ui::widgets::{self, Button, Tone};
+use vino_ui::{logo, theme, window};
 
 use crate::state::{APP_ID, SettingsStore};
-use crate::window_chrome::{floating_options, install_theme};
+use crate::window_chrome::{ChromeState, fixed_window_options, install_theme};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -74,7 +76,6 @@ pub struct BubbleState {
     pub languages: Vec<(String, String)>,
     pub selected_lang_idx: usize,
     pub pos: Option<[f32; 2]>,
-    pub finished_at: Option<Instant>,
     pub should_close: bool,
     pub egui_ctx: Option<egui::Context>,
 }
@@ -91,7 +92,6 @@ impl Default for BubbleState {
             languages: Vec::new(),
             selected_lang_idx: 0,
             pos: None,
-            finished_at: None,
             should_close: false,
             egui_ctx: None,
         }
@@ -142,7 +142,6 @@ impl BubbleState {
             }
             BubbleCommand::Done { text, error } => {
                 self.busy = false;
-                self.finished_at = Some(Instant::now());
                 if self.body.is_empty()
                     && let Some(final_text) = text
                     && !final_text.is_empty()
@@ -158,7 +157,6 @@ impl BubbleState {
                 self.body.clear();
                 self.warning = None;
                 self.busy = true;
-                self.finished_at = None;
                 self.status = status.unwrap_or_else(|| "Thinking…".to_owned());
             }
             BubbleCommand::Close => {
@@ -172,18 +170,33 @@ pub struct AiBubbleApp {
     pub state: Arc<Mutex<BubbleState>>,
     pub emitted: Vec<BubbleEvent>,
     copied_feedback: bool,
+    closed_emitted: bool,
+    chrome: ChromeState,
 }
 
 impl AiBubbleApp {
+    #[cfg(test)]
     pub fn new(state: Arc<Mutex<BubbleState>>) -> Self {
+        Self::with_theme(state, "dark")
+    }
+
+    pub fn with_theme(state: Arc<Mutex<BubbleState>>, theme_pref: &str) -> Self {
         Self {
             state,
             emitted: Vec::new(),
             copied_feedback: false,
+            closed_emitted: false,
+            chrome: ChromeState::new(theme_pref),
         }
     }
 
     fn emit(&mut self, ev: BubbleEvent) {
+        if matches!(ev, BubbleEvent::Closed) {
+            if self.closed_emitted {
+                return;
+            }
+            self.closed_emitted = true;
+        }
         if let Ok(line) = serde_json::to_string(&ev) {
             let mut out = io::stdout().lock();
             let _ = writeln!(out, "{line}");
@@ -194,23 +207,18 @@ impl AiBubbleApp {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        self.chrome.sync_on_focus(&ctx);
         let p = theme::palette(&ctx);
 
-        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let (esc, close_requested) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Escape),
+                i.viewport().close_requested(),
+            )
+        });
         let mut st = self.state.lock().unwrap();
 
-        if st.should_close || esc {
-            drop(st);
-            self.emit(BubbleEvent::Closed);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
-        }
-
-        // Idle auto-dismiss 45s after completion if pointer is not over bubble.
-        if let Some(done_at) = st.finished_at
-            && done_at.elapsed() >= Duration::from_secs(45)
-            && !ctx.input(|i| i.pointer.has_pointer())
-        {
+        if st.should_close || esc || close_requested {
             drop(st);
             self.emit(BubbleEvent::Closed);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -219,117 +227,141 @@ impl AiBubbleApp {
 
         let mut do_copy = false;
         let mut do_replace = false;
-        let mut do_close = false;
         let mut new_lang: Option<String> = None;
 
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::NONE
-                    .fill(p.surface)
-                    .stroke(egui::Stroke::new(1.0, p.rule_strong))
-                    .corner_radius(10.0)
-                    .inner_margin(egui::Margin::same(12)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    widgets::window_title(ui, &st.title, p.text);
-                    if st.busy {
-                        ui.add_space(4.0);
-                        widgets::spinner(ui);
-                    }
-                    if !st.languages.is_empty() {
-                        ui.add_space(6.0);
-                        let labels: Vec<&str> =
-                            st.languages.iter().map(|(_, name)| name.as_str()).collect();
-                        let mut idx = st.selected_lang_idx;
-                        let combo_resp = crate::window_chrome::combo_list(
-                            ui,
-                            "translate_lang",
-                            &mut idx,
-                            &labels,
-                            130.0,
+        let copied_feedback = self.copied_feedback;
+        let title_text = st.title.clone();
+        let busy_now = st.busy;
+        let can_replace = st.can_replace;
+        let has_body = !st.body.is_empty();
+        let languages = st.languages.clone();
+        let mut lang_idx = st.selected_lang_idx;
+        let mut lang_changed = false;
+
+        let mut draw_title = |ui: &mut egui::Ui| {
+            logo::pop(ui, 18.0);
+            ui.add_space(6.0);
+            widgets::window_title(ui, &title_text, p.text);
+            if busy_now {
+                ui.add_space(4.0);
+                widgets::spinner(ui);
+            }
+            if !languages.is_empty() {
+                ui.add_space(6.0);
+                let labels: Vec<&str> = languages.iter().map(|(_, name)| name.as_str()).collect();
+                let combo_resp = crate::window_chrome::combo_list(
+                    ui,
+                    "translate_lang",
+                    &mut lang_idx,
+                    &labels,
+                    130.0,
+                );
+                ui.ctx().accesskit_node_builder(combo_resp.id, |b| {
+                    b.set_label("Target language");
+                });
+                if combo_resp.changed() {
+                    lang_changed = true;
+                }
+            }
+        };
+
+        let draw_actions = |ui: &mut egui::Ui| {
+            if can_replace && has_body && ui.add(Button::primary("Replace").small()).clicked() {
+                do_replace = true;
+            }
+            if has_body {
+                let label = if copied_feedback { "Copied" } else { "Copy" };
+                if ui
+                    .add(Button::secondary(label).icon(Icon::Copy).small())
+                    .clicked()
+                {
+                    do_copy = true;
+                }
+            }
+        };
+
+        if self.chrome.app_title_bar {
+            window::bar(ui, 16.0, draw_title, draw_actions);
+        } else {
+            let hdr = self.chrome.header_colors(&ctx);
+            egui::Panel::top("ai_bubble_header")
+                .frame(widgets::header_frame(hdr, p))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        draw_title(ui);
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            draw_actions,
                         );
-                        ui.ctx().accesskit_node_builder(combo_resp.id, |b| {
-                            b.set_label("Target language");
-                        });
-                        if combo_resp.changed() {
-                            st.selected_lang_idx = idx;
-                            if let Some((code, _)) = st.languages.get(idx) {
-                                new_lang = Some(code.clone());
-                            }
-                        }
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if widgets::icon_button(
-                            ui,
-                            vino_ui::ButtonKind::Ghost,
-                            Icon::Close,
-                            "Close",
-                        )
-                        .clicked()
-                        {
-                            do_close = true;
-                        }
-                        if st.can_replace
-                            && !st.body.is_empty()
-                            && ui.add(Button::primary("Replace").small()).clicked()
-                        {
-                            do_replace = true;
-                        }
-                        if !st.body.is_empty() {
-                            let label = if self.copied_feedback {
-                                "Copied"
-                            } else {
-                                "Copy"
-                            };
-                            if ui
-                                .add(Button::secondary(label).icon(Icon::Copy).small())
-                                .clicked()
-                            {
-                                do_copy = true;
-                                self.copied_feedback = true;
-                            }
-                        }
                     });
                 });
+        }
 
-                ui.add_space(8.0);
+        if lang_changed {
+            st.selected_lang_idx = lang_idx;
+            if let Some((code, _)) = st.languages.get(lang_idx) {
+                new_lang = Some(code.clone());
+                st.body.clear();
+                st.warning = None;
+                st.busy = true;
+                st.status = "Translating…".to_owned();
+            }
+        }
+        if do_copy {
+            self.copied_feedback = true;
+        }
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(p.bg).inner_margin(egui::Margin {
+                left: 16,
+                right: 16,
+                top: 8,
+                bottom: 16,
+            }))
+            .show(ui, |ui| {
                 if let Some(ref warn) = st.warning {
                     widgets::banner(ui, Tone::Warn, warn, |_| {});
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                 }
 
-                egui::ScrollArea::vertical()
-                    .max_height(360.0)
+                egui::Frame::NONE
+                    .fill(p.surface)
+                    .stroke(egui::Stroke::new(1.0, p.rule))
+                    .corner_radius(10.0)
+                    .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
-                        if st.busy && !st.status.is_empty() {
-                            widgets::small(ui, &st.status);
-                            if !st.body.is_empty() {
-                                ui.add_space(4.0);
-                            }
-                        }
-                        if !st.body.is_empty() {
-                            let mut text = st.body.clone();
-                            ui.add(
-                                egui::TextEdit::multiline(&mut text)
-                                    .frame(egui::Frame::NONE)
-                                    .desired_width(f32::INFINITY)
-                                    .interactive(false),
-                            );
-                        }
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                if st.busy && !st.status.is_empty() {
+                                    widgets::small(ui, &st.status);
+                                    if !st.body.is_empty() {
+                                        ui.add_space(4.0);
+                                    }
+                                }
+                                if !st.body.is_empty() {
+                                    let mut text = st.body.clone();
+                                    ui.add(
+                                        egui::TextEdit::multiline(&mut text)
+                                            .frame(egui::Frame::NONE)
+                                            .desired_width(f32::INFINITY)
+                                            .interactive(false),
+                                    );
+                                } else if !st.busy && st.warning.is_none() {
+                                    widgets::small(ui, "No output returned.");
+                                }
+                            });
                     });
             });
 
         let body_snapshot = st.body.clone();
         let busy = st.busy;
-        let remaining_idle = st
-            .finished_at
-            .map(|t| Duration::from_secs(45).saturating_sub(t.elapsed()));
         drop(st);
 
         if let Some(code) = new_lang {
             self.copied_feedback = false;
             self.emit(BubbleEvent::LangChanged { code });
+            ctx.request_repaint_after(Duration::from_millis(80));
         }
         if do_copy {
             ctx.copy_text(body_snapshot.clone());
@@ -343,20 +375,21 @@ impl AiBubbleApp {
             });
             self.emit(BubbleEvent::Closed);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if do_close {
-            self.emit(BubbleEvent::Closed);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if busy {
             ctx.request_repaint_after(Duration::from_millis(80));
-        } else if let Some(wait) = remaining_idle {
-            ctx.request_repaint_after(wait.max(Duration::from_millis(250)));
         }
     }
 }
 
+impl Drop for AiBubbleApp {
+    fn drop(&mut self) {
+        self.emit(BubbleEvent::Closed);
+    }
+}
+
 impl eframe::App for AiBubbleApp {
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        vino_ui::input::faster_touchpad(raw_input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -369,13 +402,20 @@ pub fn run() -> ExitCode {
     let theme_pref = store.get_str("theme", "dark");
     let state = Arc::new(Mutex::new(BubbleState::default()));
 
-    // Read the first init line synchronously if available so we know initial position.
+    // Read the first init line synchronously if available so we know initial position & title.
     let mut first_line = String::new();
-    if io::stdin().read_line(&mut first_line).is_ok()
-        && let Ok(cmd) = serde_json::from_str::<BubbleCommand>(first_line.trim())
-        && let Ok(mut st) = state.lock()
-    {
-        st.apply(cmd);
+    if io::stdin().read_line(&mut first_line).is_ok() {
+        let trimmed = first_line.trim();
+        if !trimmed.is_empty() {
+            match serde_json::from_str::<BubbleCommand>(trimmed) {
+                Ok(cmd) => {
+                    if let Ok(mut st) = state.lock() {
+                        st.apply(cmd);
+                    }
+                }
+                Err(err) => eprintln!("[vinopop-gui] ai-bubble bad init command: {err}"),
+            }
+        }
     }
 
     let reader_state = Arc::clone(&state);
@@ -386,19 +426,22 @@ pub fn run() -> ExitCode {
             if trimmed.is_empty() {
                 continue;
             }
-            if let Ok(cmd) = serde_json::from_str::<BubbleCommand>(trimmed)
-                && let Ok(mut st) = reader_state.lock()
-            {
-                let close = matches!(cmd, BubbleCommand::Close);
-                st.apply(cmd);
-                let ctx = st.egui_ctx.clone();
-                drop(st);
-                if let Some(c) = ctx {
-                    c.request_repaint();
+            match serde_json::from_str::<BubbleCommand>(trimmed) {
+                Ok(cmd) => {
+                    if let Ok(mut st) = reader_state.lock() {
+                        let close = matches!(cmd, BubbleCommand::Close);
+                        st.apply(cmd);
+                        let ctx = st.egui_ctx.clone();
+                        drop(st);
+                        if let Some(c) = ctx {
+                            c.request_repaint();
+                        }
+                        if close {
+                            return;
+                        }
+                    }
                 }
-                if close {
-                    return;
-                }
+                Err(err) => eprintln!("[vinopop-gui] ai-bubble bad command: {err}"),
             }
         }
         if let Ok(mut st) = reader_state.lock() {
@@ -411,17 +454,22 @@ pub fn run() -> ExitCode {
         }
     });
 
-    let init_pos = state.lock().ok().and_then(|s| s.pos);
-    let options = floating_options(APP_ID, [460.0, 260.0], init_pos, false);
+    let (init_pos, win_title) = state
+        .lock()
+        .ok()
+        .map(|s| (s.pos, s.title.clone()))
+        .unwrap_or((None, "vinoPop AI".to_owned()));
+    let app_title_bar = window::app_title_bar();
+    let options = fixed_window_options(APP_ID, [520.0, 320.0], init_pos, app_title_bar);
     match eframe::run_native(
-        "vinoPop AI",
+        &win_title,
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
             if let Ok(mut st) = state.lock() {
                 st.egui_ctx = Some(cc.egui_ctx.clone());
             }
-            Ok(Box::new(AiBubbleApp::new(state)))
+            Ok(Box::new(AiBubbleApp::with_theme(state, &theme_pref)))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,

@@ -338,6 +338,9 @@ impl SettingsWindow {
             egui::Panel::top("settings_header")
                 .frame(widgets::header_frame(hdr, p))
                 .show(ui, |ui| {
+                    if self.chrome.app_title_bar {
+                        window::drag(ui, ui.clip_rect(), "header");
+                    }
                     ui.horizontal(|ui| {
                         logo::pop(ui, 22.0);
                         ui.add_space(6.0);
