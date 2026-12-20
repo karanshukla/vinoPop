@@ -45,6 +45,8 @@ pub enum PopupCommand {
         #[serde(default)]
         overflow_mode: Option<String>,
         #[serde(default)]
+        icon_style: Option<String>,
+        #[serde(default)]
         initial_grace_ms: Option<u64>,
         #[serde(default)]
         leave_grace_ms: Option<u64>,
@@ -73,6 +75,7 @@ pub struct PopupState {
     pub text_labels: bool,
     pub max_buttons: usize,
     pub overflow_mode: String,
+    pub icon_style: String,
     pub initial_grace: Duration,
     pub leave_grace: Duration,
     pub shown_at: Instant,
@@ -98,6 +101,7 @@ impl Default for PopupState {
             text_labels: false,
             max_buttons: 24,
             overflow_mode: "expand".to_owned(),
+            icon_style: "color".to_owned(),
             initial_grace: Duration::from_millis(6500),
             leave_grace: Duration::from_millis(4000),
             shown_at: Instant::now(),
@@ -124,6 +128,7 @@ impl PopupState {
                 text_labels,
                 max_buttons,
                 overflow_mode,
+                icon_style,
                 initial_grace_ms,
                 leave_grace_ms,
                 theme,
@@ -148,6 +153,9 @@ impl PopupState {
                 }
                 if let Some(om) = overflow_mode {
                     self.overflow_mode = om;
+                }
+                if let Some(style) = icon_style {
+                    self.icon_style = style.trim().to_ascii_lowercase();
                 }
                 if let Some(ms) = initial_grace_ms {
                     self.initial_grace = Duration::from_millis(ms);
@@ -365,6 +373,7 @@ impl PopupApp {
 
         let button_size = st.button_size;
         let text_labels = st.text_labels;
+        let color_tiles = st.icon_style != "symbolic";
         let selected = st.selected;
         let buttons = st.buttons.clone();
         let overflow_mode = st.overflow_mode.clone();
@@ -390,6 +399,7 @@ impl PopupApp {
                                 spec,
                                 button_size,
                                 text_labels,
+                                color_tiles,
                                 selected == Some(idx),
                                 p,
                             ) {
@@ -433,6 +443,7 @@ impl PopupApp {
                                     spec,
                                     button_size,
                                     text_labels,
+                                    color_tiles,
                                     selected == Some(idx),
                                     p,
                                 ) {
@@ -493,11 +504,89 @@ fn write_event_line(line: &str) {
     let _ = out.flush();
 }
 
+/// Semantic tile accent color for Color tiles mode, harmonised for both light and dark themes.
+fn tile_accent_for(icon: &str, dark: bool, p: &theme::Palette) -> egui::Color32 {
+    let name = icon.to_ascii_lowercase();
+    if name.contains("translate")
+        || name.contains("locale")
+        || name.contains("vinospeak")
+        || name.contains("audio")
+        || name.contains("summary")
+        || name.contains("question")
+        || name.contains("document-edit")
+        || name.contains("view-list")
+    {
+        // AI & voice actions: vino green accent.
+        p.accent
+    } else if name.contains("web")
+        || name.contains("search")
+        || name.contains("find")
+        || name.contains("google")
+        || name.contains("wiki")
+        || name.contains("youtube")
+        || name.contains("maps")
+        || name.contains("location")
+        || name.contains("mail")
+        || name.contains("url")
+    {
+        // Web, search & links: crisp blue.
+        if dark {
+            egui::Color32::from_rgb(96, 165, 250)
+        } else {
+            egui::Color32::from_rgb(37, 99, 235)
+        }
+    } else if name.contains("clipboard")
+        || name.contains("star")
+        || name.contains("pin")
+        || name.contains("copy")
+        || name.contains("paste")
+        || name.contains("cut")
+    {
+        // Clipboard & essentials: warm amber.
+        if dark {
+            egui::Color32::from_rgb(251, 191, 36)
+        } else {
+            egui::Color32::from_rgb(180, 110, 12)
+        }
+    } else if name.contains("terminal")
+        || name.contains("development")
+        || name.contains("json")
+        || name.contains("base64")
+        || name.contains("html")
+        || name.contains("hash")
+        || name.contains("md5")
+        || name.contains("sha")
+        || name.contains("uuid")
+        || name.contains("npm")
+        || name.contains("pypi")
+        || name.contains("calculator")
+        || name.contains("qr")
+    {
+        // Developer & code tools: violet.
+        if dark {
+            egui::Color32::from_rgb(192, 132, 252)
+        } else {
+            egui::Color32::from_rgb(124, 58, 237)
+        }
+    } else if name.contains("clear") || name.contains("delete") || name.contains("backspace") {
+        // Destructive / clear: danger tone.
+        p.danger
+    } else {
+        // Formatting & text transforms: teal.
+        if dark {
+            egui::Color32::from_rgb(45, 212, 191)
+        } else {
+            egui::Color32::from_rgb(13, 148, 136)
+        }
+    }
+}
+
 fn draw_popup_button(
     ui: &mut egui::Ui,
     spec: &PopupButtonSpec,
     icon_size: f32,
     text_labels: bool,
+    color_tiles: bool,
     selected: bool,
     p: &theme::Palette,
 ) -> bool {
@@ -509,12 +598,25 @@ fn draw_popup_button(
         egui::vec2(icon_size + pad.x * 2.0, icon_size + pad.y * 2.0)
     };
     let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+    let dark = ui.ctx().theme() == egui::Theme::Dark;
+    let accent = tile_accent_for(&spec.icon, dark, p);
+    let tile_fill = if color_tiles {
+        let alpha = if dark { 42 } else { 28 };
+        egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha)
+    } else {
+        egui::Color32::TRANSPARENT
+    };
     let bg = if resp.is_pointer_button_down_on() {
         p.pressed
     } else if resp.hovered() || selected {
-        p.tint
+        if color_tiles {
+            let alpha = if dark { 72 } else { 48 };
+            egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha)
+        } else {
+            p.tint
+        }
     } else {
-        egui::Color32::TRANSPARENT
+        tile_fill
     };
     if bg != egui::Color32::TRANSPARENT {
         ui.painter().rect_filled(rect, 6.0, bg);
@@ -524,6 +626,22 @@ fn draw_popup_button(
             rect,
             6.0,
             egui::Stroke::new(1.5, p.accent),
+            egui::StrokeKind::Inside,
+        );
+    } else if color_tiles {
+        let stroke_alpha = if dark { 70 } else { 55 };
+        ui.painter().rect_stroke(
+            rect,
+            6.0,
+            egui::Stroke::new(
+                1.0,
+                egui::Color32::from_rgba_unmultiplied(
+                    accent.r(),
+                    accent.g(),
+                    accent.b(),
+                    stroke_alpha,
+                ),
+            ),
             egui::StrokeKind::Inside,
         );
     }
@@ -538,9 +656,10 @@ fn draw_popup_button(
         ),
         egui::vec2(icon_size, icon_size),
     );
+    let fg = if color_tiles { accent } else { p.text };
     match glyph {
         crate::state::ActionGlyph::Icon(icon) => {
-            icons::paint(ui.painter(), icon_rect, icon, p.text);
+            icons::paint(ui.painter(), icon_rect, icon, fg);
         }
         crate::state::ActionGlyph::Badge(code) => {
             let font_size = if code.len() >= 3 {
@@ -553,7 +672,7 @@ fn draw_popup_button(
                 egui::Align2::CENTER_CENTER,
                 code,
                 egui::FontId::new(font_size, theme::semibold()),
-                p.text,
+                fg,
             );
         }
     }

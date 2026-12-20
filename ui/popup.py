@@ -348,6 +348,7 @@ class PopupWindow:
                 "text_labels": bool(settings.get("popup_text_labels")),
                 "max_buttons": settings.get_int("max_popup_buttons"),
                 "overflow_mode": str(settings.get("popup_overflow_mode") or "expand"),
+                "icon_style": str(settings.get("icon_style") or "color"),
                 "initial_grace_ms": self._initial_grace_ms,
                 "leave_grace_ms": self._leave_grace_ms,
                 "theme": str(settings.get("theme") or "dark"),

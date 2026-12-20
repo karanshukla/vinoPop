@@ -195,6 +195,7 @@ mod tests {
             text_labels: Some(true),
             max_buttons: Some(2),
             overflow_mode: Some("expand".into()),
+            icon_style: Some("color".into()),
             initial_grace_ms: Some(0),
             leave_grace_ms: Some(0),
             theme: Some("dark".into()),
