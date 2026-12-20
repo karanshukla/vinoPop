@@ -259,12 +259,14 @@ class PopupWindow:
 
         for idx, plugin in enumerate(plugins):
             pid = f"plugin-{idx}"
+            full_tip = (getattr(plugin, "tooltip", "") or "").strip() or plugin.name
+            label = full_tip.split(" (", 1)[0].strip() or full_tip
             buttons.append(
                 {
                     "id": pid,
-                    "label": plugin.name,
+                    "label": label,
                     "icon": icon_style.resolve(plugin.icon),
-                    "tooltip": getattr(plugin, "tooltip", "") or plugin.name,
+                    "tooltip": full_tip,
                 }
             )
             new_handlers[pid] = self._make_plugin_runner(plugin, text)

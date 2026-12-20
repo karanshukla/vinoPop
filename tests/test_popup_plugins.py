@@ -53,6 +53,28 @@ def test_show_for_sends_the_matching_plugins_as_buttons(settings):
     assert popup.visible
 
 
+def test_show_for_uses_short_human_readable_tooltip_as_label(settings):
+    plugin_loader._PLUGINS.extend(
+        [
+            Plugin(
+                name="paste-and-enter",
+                icon="edit-paste-symbolic",
+                tooltip="Paste & Enter (paste clipboard, then press Return)",
+                handler=print,
+            ),
+            Plugin(
+                name="ai-explain",
+                icon="dialog-question-symbolic",
+                tooltip="Explain",
+                handler=print,
+            ),
+        ]
+    )
+    popup = popup_mod.PopupWindow()
+    popup.show_for("hello", 10, 10, ContentType.PLAIN_TEXT)
+    assert _shown_labels(popup) == ["Paste & Enter", "Explain"]
+
+
 def test_two_plugins_with_one_name_get_their_own_buttons(settings):
     plugin_loader._PLUGINS.extend([_plugin("Copy"), _plugin("Copy")])
     popup = popup_mod.PopupWindow()
