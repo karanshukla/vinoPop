@@ -221,3 +221,113 @@ fn widgets_combo(
         .show_ui(ui, body)
         .response
 }
+
+/// Draggable titlebar handle for fixed-size (non-resizable) windows:
+/// primary drag moves the window without attempting to maximize on double-click.
+pub fn fixed_drag(ui: &egui::Ui, rect: egui::Rect, id: &str) {
+    let resp = ui.interact(
+        rect,
+        egui::Id::unique(("vinopop-fixed-drag", id)),
+        egui::Sense::drag(),
+    );
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+}
+
+/// Minimise and Close buttons only (matching VinoUI's `window::controls` look),
+/// for fixed-size windows where Maximise would be a no-op.
+pub fn fixed_controls(ui: &mut egui::Ui) {
+    const BUTTON: f32 = window::BUTTON;
+    const GAP: f32 = 6.0;
+    const GLYPH_STROKE: f32 = 1.6;
+    const CLOSE_PRESSED_DARKEN: f32 = 0.18;
+
+    let p = theme::palette(ui.ctx());
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        for (is_close, label) in [(true, "Close"), (false, "Minimise")] {
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::vec2(BUTTON, BUTTON), egui::Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            let resp = resp.on_hover_text(label);
+            if ui.is_rect_visible(rect) {
+                let pressed = resp.is_pointer_button_down_on();
+                let hovered = resp.hovered();
+                let (fill, color) = if is_close && pressed {
+                    (
+                        p.danger
+                            .lerp_to_gamma(egui::Color32::BLACK, CLOSE_PRESSED_DARKEN),
+                        p.danger_text,
+                    )
+                } else if is_close && hovered {
+                    (p.danger, p.danger_text)
+                } else if pressed {
+                    (p.pressed, p.text)
+                } else if hovered {
+                    (p.field, p.text)
+                } else {
+                    (egui::Color32::TRANSPARENT, p.muted)
+                };
+                let painter = ui.painter();
+                painter.rect_filled(rect, BUTTON / 2.0, fill);
+                let stroke = egui::Stroke::new(GLYPH_STROKE, color);
+                let c = rect.center();
+                let half = (vino_ui::icons::SIZE * (5.0 / 24.0)).round();
+                if is_close {
+                    painter.line_segment(
+                        [
+                            egui::pos2(c.x - half, c.y - half),
+                            egui::pos2(c.x + half, c.y + half),
+                        ],
+                        stroke,
+                    );
+                    painter.line_segment(
+                        [
+                            egui::pos2(c.x + half, c.y - half),
+                            egui::pos2(c.x - half, c.y + half),
+                        ],
+                        stroke,
+                    );
+                } else {
+                    painter.line_segment(
+                        [egui::pos2(c.x - half, c.y), egui::pos2(c.x + half, c.y)],
+                        stroke,
+                    );
+                }
+                if resp.has_focus() {
+                    painter.circle_stroke(
+                        rect.center(),
+                        BUTTON / 2.0 + 2.0,
+                        egui::Stroke::new(2.0, p.accent),
+                    );
+                }
+            }
+            if resp.clicked() {
+                ui.ctx().send_viewport_cmd(if is_close {
+                    egui::ViewportCommand::Close
+                } else {
+                    egui::ViewportCommand::Minimized(true)
+                });
+            }
+        }
+    });
+}
+
+/// Subtle 1px outline around an undecorated fixed-size window so it separates cleanly
+/// from windows of the same color behind it.
+pub fn window_outline(ui: &egui::Ui) {
+    let p = theme::palette(ui.ctx());
+    let rect = ui.ctx().content_rect();
+    ui.ctx()
+        .layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("vinopop-window-outline"),
+        ))
+        .rect_stroke(
+            rect,
+            0.0,
+            egui::Stroke::new(1.0, p.rule),
+            egui::StrokeKind::Inside,
+        );
+}

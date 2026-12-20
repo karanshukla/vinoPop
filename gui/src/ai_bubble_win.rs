@@ -17,7 +17,9 @@ use vino_ui::widgets::{self, Button, Tone};
 use vino_ui::{logo, theme, window};
 
 use crate::state::{APP_ID, SettingsStore};
-use crate::window_chrome::{ChromeState, fixed_window_options, install_theme};
+use crate::window_chrome::{
+    ChromeState, fixed_controls, fixed_drag, fixed_window_options, install_theme, window_outline,
+};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -238,61 +240,77 @@ impl AiBubbleApp {
         let mut lang_idx = st.selected_lang_idx;
         let mut lang_changed = false;
 
-        let mut draw_title = |ui: &mut egui::Ui| {
-            logo::pop(ui, 18.0);
-            ui.add_space(6.0);
-            widgets::window_title(ui, &title_text, p.text);
-            if busy_now {
-                ui.add_space(4.0);
-                widgets::spinner(ui);
-            }
-            if !languages.is_empty() {
-                ui.add_space(6.0);
-                let labels: Vec<&str> = languages.iter().map(|(_, name)| name.as_str()).collect();
-                let combo_resp = crate::window_chrome::combo_list(
-                    ui,
-                    "translate_lang",
-                    &mut lang_idx,
-                    &labels,
-                    130.0,
-                );
-                ui.ctx().accesskit_node_builder(combo_resp.id, |b| {
-                    b.set_label("Target language");
+        egui::Panel::top("ai_bubble_titlebar")
+            .show_separator_line(false)
+            .frame(egui::Frame::NONE.fill(p.bg).inner_margin(egui::Margin {
+                left: 16,
+                right: 10,
+                top: 10,
+                bottom: 8,
+            }))
+            .show(ui, |ui| {
+                if self.chrome.app_title_bar {
+                    fixed_drag(ui, ui.clip_rect(), "ai-bubble");
+                }
+                ui.style_mut().interaction.selectable_labels = false;
+                ui.horizontal(|ui| {
+                    logo::pop(ui, 20.0);
+                    ui.add_space(6.0);
+                    widgets::window_title(ui, &title_text, p.text);
+                    if busy_now {
+                        ui.add_space(6.0);
+                        widgets::spinner(ui);
+                    }
+                    if self.chrome.app_title_bar {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            fixed_controls(ui);
+                        });
+                    }
                 });
-                if combo_resp.changed() {
-                    lang_changed = true;
-                }
-            }
-        };
+            });
 
-        let draw_actions = |ui: &mut egui::Ui| {
-            if can_replace && has_body && ui.add(Button::primary("Replace").small()).clicked() {
-                do_replace = true;
-            }
-            if has_body {
-                let label = if copied_feedback { "Copied" } else { "Copy" };
-                if ui
-                    .add(Button::secondary(label).icon(Icon::Copy).small())
-                    .clicked()
-                {
-                    do_copy = true;
-                }
-            }
-        };
-
-        if self.chrome.app_title_bar {
-            window::bar(ui, 16.0, draw_title, draw_actions);
-        } else {
-            let hdr = self.chrome.header_colors(&ctx);
-            egui::Panel::top("ai_bubble_header")
-                .frame(widgets::header_frame(hdr, p))
+        if !languages.is_empty() || has_body {
+            egui::Panel::bottom("ai_bubble_footer")
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.fill(p.bg).inner_margin(egui::Margin {
+                    left: 16,
+                    right: 16,
+                    top: 6,
+                    bottom: 14,
+                }))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        draw_title(ui);
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            draw_actions,
-                        );
+                        if !languages.is_empty() {
+                            let labels: Vec<&str> =
+                                languages.iter().map(|(_, name)| name.as_str()).collect();
+                            let combo_resp = crate::window_chrome::combo_list(
+                                ui,
+                                "translate_lang",
+                                &mut lang_idx,
+                                &labels,
+                                160.0,
+                            );
+                            ui.ctx().accesskit_node_builder(combo_resp.id, |b| {
+                                b.set_label("Target language");
+                            });
+                            if combo_resp.changed() {
+                                lang_changed = true;
+                            }
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if can_replace
+                                && has_body
+                                && ui.add(Button::primary("Replace")).clicked()
+                            {
+                                do_replace = true;
+                            }
+                            if has_body {
+                                let label = if copied_feedback { "Copied" } else { "Copy" };
+                                if ui.add(Button::secondary(label).icon(Icon::Copy)).clicked() {
+                                    do_copy = true;
+                                }
+                            }
+                        });
                     });
                 });
         }
@@ -315,8 +333,8 @@ impl AiBubbleApp {
             .frame(egui::Frame::NONE.fill(p.bg).inner_margin(egui::Margin {
                 left: 16,
                 right: 16,
-                top: 8,
-                bottom: 16,
+                top: 4,
+                bottom: 8,
             }))
             .show(ui, |ui| {
                 if let Some(ref warn) = st.warning {
@@ -328,7 +346,7 @@ impl AiBubbleApp {
                     .fill(p.surface)
                     .stroke(egui::Stroke::new(1.0, p.rule))
                     .corner_radius(10.0)
-                    .inner_margin(egui::Margin::same(12))
+                    .inner_margin(egui::Margin::same(14))
                     .show(ui, |ui| {
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
@@ -353,6 +371,10 @@ impl AiBubbleApp {
                             });
                     });
             });
+
+        if self.chrome.app_title_bar {
+            window_outline(ui);
+        }
 
         let body_snapshot = st.body.clone();
         let busy = st.busy;
@@ -460,7 +482,7 @@ pub fn run() -> ExitCode {
         .map(|s| (s.pos, s.title.clone()))
         .unwrap_or((None, "vinoPop AI".to_owned()));
     let app_title_bar = window::app_title_bar();
-    let options = fixed_window_options(APP_ID, [520.0, 320.0], init_pos, app_title_bar);
+    let options = fixed_window_options(APP_ID, [520.0, 340.0], init_pos, app_title_bar);
     match eframe::run_native(
         &win_title,
         options,
