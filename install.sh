@@ -34,7 +34,9 @@ LEGACY_FILES=(
     "$ICON_DIR/io.github.GaimsDevSoftware.LinuxPop.svg"
 )
 PLUGIN_DIR="$CONFIG_HOME/vinopop/plugins"
-BIN_FILE="$HOME/.local/bin/vinopop"
+BIN_HOME="${XDG_BIN_HOME:-$HOME/.local/bin}"
+BIN_FILE="$BIN_HOME/vinopop"
+GUI_BIN_FILE="$BIN_HOME/vinopop-gui"
 # The interpreter the launchers run. The offline-AI packages usually live
 # in a venv, and /usr/bin/python3 can't see them, so prefer one.
 if [[ -n "${VINOPOP_PYTHON:-}" ]]; then
@@ -73,6 +75,10 @@ uninstall() {
     if [[ -f "$BIN_FILE" ]] && grep -q "vinoPop launcher" "$BIN_FILE"; then
         rm -v "$BIN_FILE"
     fi
+    if [[ -f "$GUI_BIN_FILE" ]]; then
+        rm -v "$GUI_BIN_FILE"
+    fi
+    if has kbuildsycoca6; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
     pkill -x vinopop 2>/dev/null || true
     pkill -i -f "python[0-9.]* .*(vinopop|linuxpop)/main\.py" 2>/dev/null || true
     pkill -f -- "${REPO_DIR}/main\.py" 2>/dev/null || true
@@ -252,17 +258,6 @@ image="$(image_kind)"
 # The distro's package names for a dependency.
 pkg() {
     case "$family:$1" in
-        fedora:gtk) echo "python3-gobject gtk4 libadwaita" ;;
-        arch:gtk) echo "python-gobject gtk4 libadwaita" ;;
-        suse:gtk) echo "python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1" ;;
-        *:gtk) echo "python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common" ;;
-        fedora:svg) echo "librsvg2" ;;
-        arch:svg) echo "librsvg" ;;
-        suse:svg) echo "gdk-pixbuf-loader-rsvg" ;;
-        *:svg) echo "librsvg2-common" ;;
-        fedora:layershell | arch:layershell) echo "gtk4-layer-shell" ;;
-        suse:layershell) echo "typelib-1_0-Gtk4LayerShell-1_0" ;;
-        *:layershell) echo "gir1.2-gtk4layershell-1.0" ;;
         arch:pyside6) echo "pyside6" ;;
         debian:pyside6) echo "python3-pyside6.qtwidgets python3-pyside6.qtsvg" ;;
         *:pyside6) echo "python3-pyside6" ;;
@@ -349,38 +344,43 @@ if [[ -e /run/.containerenv || -e /run/.toolboxenv ]]; then
 fi
 "$PYTHON" -c "import sys; sys.exit(sys.version_info < (3, 11))" 2>/dev/null \
     || { echo "[install] $PYTHON is older than Python 3.11, which vinoPop needs"
-         echo "[install]   (openSUSE Leap 15: VINOPOP_PYTHON=python3.11 bash install.sh, with that version's PyGObject)"
-         exit 1; }
-"$PYTHON" -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Gtk, Adw" 2>/dev/null \
-    || { echo "[install] missing GTK 4 / libadwaita for $PYTHON: $(hint "$(pkg gtk)")"
-         echo "[install]   (a venv only sees them if it was made with --system-site-packages on the distro's python3)"
-         exit 1; }
-# Debian's libgtk-4-1 only recommends the SVG pixbuf loader, so a minimal
-# install draws every icon (ours and the theme's) as image-missing.
-"$PYTHON" -c "import gi; gi.require_version('GdkPixbuf', '2.0'); from gi.repository import GdkPixbuf; import sys; sys.exit(0 if any(f.get_name() == 'svg' for f in GdkPixbuf.Pixbuf.get_formats()) else 1)" 2>/dev/null \
-    || { echo "[install] missing the SVG loader for GTK, so no icon would draw: $(hint "$(pkg svg)")"
          exit 1; }
 "$PYTHON" -c "import PySide6" 2>/dev/null \
     || notes+=("PySide6 is not installed, so there will be no tray icon: $(hint "$(pkg pyside6)") (not packaged on Ubuntu 24.04 and older: pip install PySide6 into a venv)")
-if [[ "$backend" == "wayland_kde" ]] \
-    && ! "$PYTHON" -c "import gi; gi.require_version('Gtk4LayerShell', '1.0')" 2>/dev/null; then
-    notes+=("gtk4-layer-shell is not installed, so the popup is placed through XWayland: $(hint "$(pkg layershell)")")
-fi
 # The KDE backend reaches KWin (cursor position, active window) and
 # KGlobalAccel (the hotkey) through dbus-python, and carries on without it.
 if [[ "$backend" == "wayland_kde" ]] && ! "$PYTHON" -c "import dbus" 2>/dev/null; then
     notes+=("dbus-python is not installed, so on KDE Plasma Wayland the hotkey, popup placement and active-window lookup won't work: $(hint "$(pkg dbus)")")
 fi
 if ! "$PYTHON" -c "import Xlib" 2>/dev/null; then
-    # The X11 backend can't run without it. On KDE Plasma Wayland only the
-    # popup's XWayland fallback (no gtk4-layer-shell) needs it.
-    if [[ "$backend" == "wayland_kde" ]] \
-        && "$PYTHON" -c "import gi; gi.require_version('Gtk4LayerShell', '1.0')" 2>/dev/null; then
-        notes+=("python-xlib is not installed (optional on KDE Plasma Wayland with gtk4-layer-shell)")
+    if [[ "$backend" == "wayland_kde" ]]; then
+        notes+=("python-xlib is not installed (optional on KDE Plasma Wayland)")
     else
         echo "[install] missing python-xlib: $(hint "$(pkg xlib)"), or pip install python-xlib into the venv"
         exit 1
     fi
+fi
+# The VinoUI frontend draws every window: a release ships it prebuilt in bin/,
+# a checkout builds it.
+build_gui() {
+    cargo build --release --locked --manifest-path "$REPO_DIR/gui/Cargo.toml"
+}
+if [[ -x "$REPO_DIR/bin/vinopop-gui" ]]; then
+    install -Dm755 "$REPO_DIR/bin/vinopop-gui" "$GUI_BIN_FILE"
+elif [[ -f "$REPO_DIR/gui/Cargo.toml" ]] && has cargo; then
+    echo "[install] building VinoUI frontend (vinopop-gui)..."
+    # rust-lld, the default linker since Rust 1.90, has crashed linking build
+    # scripts: one retry with the system linker.
+    if ! build_gui; then
+        echo "[install] build failed; retrying with the system linker"
+        RUSTFLAGS="${RUSTFLAGS:-} -C linker-features=-lld" build_gui
+    fi
+    install -Dm755 "$REPO_DIR/gui/target/release/vinopop-gui" "$GUI_BIN_FILE"
+elif [[ -x "$REPO_DIR/gui/target/release/vinopop-gui" ]]; then
+    install -Dm755 "$REPO_DIR/gui/target/release/vinopop-gui" "$GUI_BIN_FILE"
+else
+    echo "[install] missing vinopop-gui, which draws vinoPop's windows: install Rust (https://rustup.rs) and run install.sh again to build it"
+    exit 1
 fi
 for note in "${notes[@]}"; do
     echo "[install] note: $note"
@@ -436,6 +436,9 @@ X-GNOME-UsesNotifications=true
 EOF
 chmod +x "$APP_FILE"
 update-desktop-database "$APPS_DIR" 2>/dev/null || true
+# KDE's launcher search and taskbar read their own cache, which doesn't see a
+# new .desktop file until it's rebuilt.
+if has kbuildsycoca6; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
 
 # `vinopop` on PATH, with the same interpreter the launchers use.
 cat > "$BIN_FILE" <<EOF
@@ -449,7 +452,7 @@ chmod 755 "$BIN_FILE"
 if [[ -f "$REPO_DIR/icons/vinopop.svg" ]]; then
     install -Dm644 "$REPO_DIR/icons/vinopop.svg" "$ICON_FILE"
 fi
-gtk-update-icon-cache -f "$ICON_DIR/.." 2>/dev/null || true
+gtk-update-icon-cache -f "$ICON_DIR/../.." 2>/dev/null || true
 
 # AppStream metadata, so GNOME Software / KDE Discover describe vinoPop
 if [[ -f "$REPO_DIR/data/${APP_ID}.metainfo.xml" ]]; then

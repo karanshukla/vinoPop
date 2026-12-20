@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -10,22 +11,20 @@ from pathlib import Path
 
 import pytest
 
-gi = pytest.importorskip("gi")
 pytest.importorskip("Xlib")
-try:
-    gi.require_version("Gtk", "4.0")
-    gi.require_version("Adw", "1")
-    from gi.repository import Adw, Gtk  # noqa: F401
-except (ImportError, ValueError):
-    pytest.skip("needs GTK 4 + libadwaita", allow_module_level=True)
 
 REPO = Path(__file__).resolve().parent.parent
+# The frontend release.yml builds, for this machine; a placeholder here.
+GUI_ASSET = f"vinopop-gui-{platform.machine()}-linux"
+PREBUILT_GUI = b"#!/bin/sh\necho prebuilt\n"
 
 
 def _release(tmp_path: Path, tag: str) -> Path:
     """A release directory as release.yml makes one: tarball, get.sh, SHA256SUMS."""
     tree = tmp_path / f"tree-{tag}" / f"vinopop-{tag}"
-    skip = shutil.ignore_patterns(".git", ".venv", "__pycache__", ".*_cache", "tests", "docs")
+    skip = shutil.ignore_patterns(
+        ".git", ".venv", "__pycache__", ".*_cache", "tests", "docs", "target"
+    )
     shutil.copytree(REPO, tree, ignore=skip)
     (tree / "VERSION").write_text(tag)
     rel = tmp_path / f"release-{tag}"
@@ -33,6 +32,7 @@ def _release(tmp_path: Path, tag: str) -> Path:
     with tarfile.open(rel / f"vinopop-{tag}.tar.gz", "w:gz") as tar:
         tar.add(tree, arcname=tree.name)
     shutil.copy(REPO / "get.sh", rel / "get.sh")
+    (rel / GUI_ASSET).write_bytes(PREBUILT_GUI)
     sums = [
         f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in sorted(rel.iterdir())
     ]
@@ -44,11 +44,20 @@ def _release(tmp_path: Path, tag: str) -> Path:
 def env(tmp_path):
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    for tool in ("xclip", "xdg-open", "wl-copy", "wl-paste"):
+    # pkill: uninstall stops running vinoPops, and must not reach the real one
+    for tool in ("xclip", "xdg-open", "wl-copy", "wl-paste", "pkill"):
         (stubs / tool).write_text("#!/bin/sh\n")
         (stubs / tool).chmod(0o755)
     (stubs / "vinopop-test-python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
     (stubs / "vinopop-test-python").chmod(0o755)
+    # install.sh builds the VinoUI frontend when cargo is on PATH: a stub that
+    # leaves a placeholder binary where `cargo build --release` would
+    (stubs / "cargo").write_text(
+        '#!/bin/sh\nfor a; do [ "$prev" = --manifest-path ] && m="$a"; prev="$a"; done\n'
+        'd="$(dirname "$m")/target/release"; mkdir -p "$d"\n'
+        'printf "#!/bin/sh\\n" > "$d/vinopop-gui"; chmod +x "$d/vinopop-gui"\n'
+    )
+    (stubs / "cargo").chmod(0o755)
     home = tmp_path / "home"
     home.mkdir()
     return {
@@ -96,6 +105,23 @@ def test_installs_behind_a_link_and_upgrades_by_moving_it(tmp_path, env):
 def test_a_tampered_tarball_changes_nothing(tmp_path, env):
     rel = _release(tmp_path, "v9.9.0")
     with open(rel / "vinopop-v9.9.0.tar.gz", "ab") as f:
+        f.write(b"x")
+    result = _get(rel, env, "v9.9.0")
+    assert result.returncode == 1
+    assert "doesn't match the release's SHA256SUMS" in result.stderr
+    assert not (Path(env["HOME"]) / ".local/share/vinopop").exists()
+
+
+def test_installs_the_prebuilt_frontend_instead_of_building_it(tmp_path, env):
+    result = _get(_release(tmp_path, "v9.9.0"), env, "v9.9.0")
+    assert result.returncode == 0, result.stderr
+    assert (Path(env["HOME"]) / ".local/bin/vinopop-gui").read_bytes() == PREBUILT_GUI
+    assert "building VinoUI frontend" not in result.stdout
+
+
+def test_a_tampered_frontend_changes_nothing(tmp_path, env):
+    rel = _release(tmp_path, "v9.9.0")
+    with open(rel / GUI_ASSET, "ab") as f:
         f.write(b"x")
     result = _get(rel, env, "v9.9.0")
     assert result.returncode == 1

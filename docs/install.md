@@ -6,12 +6,11 @@ See the [README](../README.md#install) for standard release installation. This p
 
 Package names differ on a couple of distros:
 - `python3-xlib` is `python-xlib` on Arch and `python3-python-xlib` on openSUSE.
-- `gtk4-layer-shell` is `typelib-1_0-Gtk4LayerShell-1_0` on openSUSE and `gir1.2-gtk4layershell-1.0` on Debian 13 / Ubuntu 24.10+.
 
 | Desktop | Install | Notes |
 |---|---|---|
 | GNOME, sway, Hyprland, other non-KDE Wayland, and plain Xorg | `xclip python3-xlib` | Runs under XWayland (or Xorg on best-effort basis). Uses `xclip` and Xlib/XTEST (`xdotool` is not needed). |
-| KDE Plasma Wayland | `wl-clipboard`, optional `gtk4-layer-shell` and `ydotool` | Native Wayland via `wl-clipboard`. `gtk4-layer-shell` enables native placement; `ydotool` avoids KDE's Remote Control prompt. |
+| KDE Plasma Wayland | `wl-clipboard`, `python3-dbus`, optional `ydotool` | Native Wayland via `wl-clipboard`. `python3-dbus` reaches KWin and KGlobalAccel for the hotkey and popup placement; `ydotool` avoids KDE's Remote Control prompt. |
 
 ## From a git clone
 
@@ -27,14 +26,14 @@ vinopop
 
 To uninstall, run `bash ~/vinopop/install.sh --uninstall`. This removes launchers, the AI model, and its compile cache, and lists remaining user data (settings, clipboard history). Add `--purge` to delete user data too.
 
-Release installs with `get.sh --with-ai` place AI packages in a virtual environment with `--system-site-packages` so system GTK bindings remain visible. Manage or delete downloaded models under **Settings → Advanced → Offline AI**.
+Release installs with `get.sh --with-ai` place AI packages in a virtual environment with `--system-site-packages` so the distro's PyGObject and PySide6 remain visible. For a git clone, create `.venv` the same way: `install.sh` runs the launchers with it, and without `--system-site-packages` there is no tray icon or KDE hotkey. Manage or delete downloaded models under **Settings → Advanced → Offline AI**.
 
 ## Immutable distros
 
 - **Fedora Atomic (Silverblue, Kinoite, Bazzite):** Layer missing system packages on the host (not inside a toolbox, since autostart runs on the host). `install.sh` prints the `rpm-ostree install` command if anything is missing. Reboot, then re-run `install.sh`. For offline AI, create a venv with `python3 -m venv --system-site-packages .venv` and install `requirements-ai.txt` inside it; `install.sh` picks up `.venv` automatically.
 - **openSUSE Aeon and Kalpa:** Layer core packages in one transaction (plus your desktop's packages from above), reboot, and run `install.sh`:
   ```sh
-  sudo transactional-update pkg install python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 gdk-pixbuf-loader-rsvg
+  sudo transactional-update pkg install python3-gobject python3-pyside6
   ```
 - **NixOS and SteamOS:** Not officially supported; `install.sh` reports missing dependencies for you to provide.
 

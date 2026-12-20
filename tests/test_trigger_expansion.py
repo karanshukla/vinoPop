@@ -197,7 +197,7 @@ def test_a_trigger_inside_a_word_is_not_matched(ch, triggers):
 def test_the_watcher_forgets_what_was_typed_at_a_boundary(ch, triggers, monkeypatch):
     triggers("brb")
     fired = []
-    monkeypatch.setattr(ch.GLib, "idle_add", lambda fn, *args: fired.append(args))
+    monkeypatch.setattr(ch.loop, "idle_add", lambda fn, *args: fired.append(args))
     watcher = ch._TriggerWatcher()
     for char in "Brb brb":
         watcher._handle_char(char)

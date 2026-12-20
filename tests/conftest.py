@@ -13,6 +13,20 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugins_repo"))
 sys.path.insert(0, str(ROOT))
 
+import pytest  # noqa: E402
+
 from plugin_system import compat  # noqa: E402
 
 compat.install()
+
+
+@pytest.fixture(autouse=True)
+def _stop_leaked_clipboard_watchers():
+    yield
+    for name in ("clipboard_history", "vinopop_user_clipboard_history"):
+        mod = sys.modules.get(name)
+        if mod is not None and hasattr(mod, "shutdown"):
+            try:
+                mod.shutdown()
+            except Exception:
+                pass

@@ -94,15 +94,3 @@ def test_existing_install_with_a_model_keeps_prefetching(start_app):
     _complete_model("gemma-4-e2b")
     start({"ai_prefetch_model": True, "ai_llm_model": "gemma-4-e4b"})
     assert len(calls) == 1
-
-
-def test_onboarding_asks_only_when_there_is_a_model_to_download(start_app, tmp_path):
-    from ui import onboarding
-
-    def asks():
-        pages = onboarding._build_pages(settings.Settings(tmp_path / "s.json"))
-        return any(p.get("ask_model") for p in pages)
-
-    assert asks()
-    _complete_model(models.DEFAULT_LLM)
-    assert not asks()

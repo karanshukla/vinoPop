@@ -97,3 +97,39 @@ def test_pin_as_snippet_hides_without_the_clipboard_plugin(monkeypatch):
     monkeypatch.delitem(sys.modules, "vinopop_user_clipboard_history", raising=False)
     monkeypatch.delitem(sys.modules, "clipboard_history", raising=False)
     assert not plugin_loader._snippets_loaded()
+
+
+def test_legacy_gtk4_bundled_plugins_are_auto_migrated(tmp_path, monkeypatch):
+    import json
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    user = tmp_path / "user"
+    user.mkdir()
+    (repo / "manifest.json").write_text(
+        json.dumps(
+            [
+                {"file": "translate.py", "version": 3},
+                {"file": "custom_edit.py", "version": 2},
+            ]
+        )
+    )
+    (repo / "translate.py").write_text("# vinopop-plugin-version: 3\n# VinoUI translate\n")
+    (repo / "custom_edit.py").write_text("# vinopop-plugin-version: 2\n# VinoUI custom\n")
+
+    # Old GTK4 copy at v1 should be upgraded automatically.
+    (user / "translate.py").write_text(
+        '# vinopop-plugin-version: 1\nimport gi\ngi.require_version("Gtk", "4.0")\n'
+    )
+    # Hand-edited copy at current version must be left untouched.
+    (user / "custom_edit.py").write_text(
+        '# vinopop-plugin-version: 2\nimport gi\ngi.require_version("Gtk", "4.0")\n# user edit\n'
+    )
+
+    monkeypatch.setattr(plugin_loader, "REPO_PLUGIN_DIR", repo)
+    monkeypatch.setattr(plugin_loader, "USER_PLUGIN_DIR", user)
+
+    plugin_loader._upgrade_legacy_gtk_plugins()
+
+    assert "# VinoUI translate" in (user / "translate.py").read_text()
+    assert "# user edit" in (user / "custom_edit.py").read_text()

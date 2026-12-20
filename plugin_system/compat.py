@@ -28,7 +28,6 @@ MOVED = {
     "plugin_base": "plugin_system.plugin_base",
     "plugin_loader": "plugin_system.plugin_loader",
     "recipe_loader": "plugin_system.recipe_loader",
-    "gtk4_app": "ui.gtk4_app",
     "theme": "ui.theme",
     "popup": "ui.popup",
     "ai_bubble": "ui.ai_bubble",

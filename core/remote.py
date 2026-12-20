@@ -20,7 +20,15 @@ from collections.abc import Callable
 BUS_NAME = "io.github.karanshukla.vinoPop"
 OBJECT_PATH = "/io/github/karanshukla/vinoPop"
 INTERFACE = "io.github.karanshukla.vinoPop.Remote"
-ACTIONS = ("popup", "ocr", "clipboard", "settings")
+ACTIONS = (
+    "popup",
+    "ocr",
+    "clipboard",
+    "settings",
+    "reload-settings",
+    "reload-plugins",
+    "restart",
+)
 
 _XML = f"""
 <node>

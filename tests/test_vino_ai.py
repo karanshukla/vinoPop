@@ -190,6 +190,7 @@ def test_llm_run_streams_and_formats_prompt(fake_pipe):
     assert out.text == "Hola mundo" and not out.incomplete
     assert tokens == ["Hola", " mundo"]
     assert "into Spanish" in fake_pipe.prompts[0]
+    assert "<text>\nhello world\n</text>" in fake_pipe.prompts[0]
     assert fake_pipe.cfg.max_new_tokens == llm._MAX_NEW_TOKENS["translate"]
     assert fake_pipe.cfg.do_sample is False
 

@@ -10,7 +10,8 @@ main.py             daemon entry point
 core/               classifier, actions, settings, XDG paths, version, autostart, distro detection
 triggers/           hotkeys, selection and double-click watchers, editable-field detection
 plugin_system/      Plugin dataclass, plugin and recipe loaders, compatibility shims
-ui/                 GTK 4 windows: popup bar, AI bubble, settings, plugin manager, recipe wizard, onboarding, theme
+ui/                 Python side of the windows: drives vinopop-gui over JSON lines
+gui/                vinopop-gui, the VinoUI (Rust/egui) frontend that draws every window
 capture/            screen OCR and region selector
 tray/               tray protocol and Qt tray process
 platform_backend/   X11 and KDE Wayland backends
@@ -72,9 +73,9 @@ Save as `~/.config/vinopop/plugins/shout.py` and restart vinoPop.
 
 ### Tips
 
-- Handlers run on a worker thread, so blocking I/O and subprocess calls are safe. Schedule GTK calls via `GLib.idle_add`. Use `actions.notify(title, body, icon)` instead of `notify-send`.
+- Handlers run on a worker thread, so blocking I/O and subprocess calls are safe. Schedule main-loop work via `ui.loop.idle_add`. Use `actions.notify(title, body, icon)` instead of `notify-send`.
 - Copy text with `actions.copy_to_clipboard(text)` (`from actions import copy_to_clipboard`) so it works on both X11 and KDE Wayland.
-- Use `-symbolic` icon names present in both Adwaita and Breeze (`tests/test_icons.py` lists verified names) or add a fallback in `ui/icon_style.py`. Bundled custom icons live in `icons/` as `vinopop-<concept>.svg` and `vinopop-<concept>-symbolic.svg` (drawn with SVG paths, not `<text>`).
+- The frontend draws plugin icons as VinoUI stroke icons, mapped from icon names in `map_icon_name` (`gui/src/state.rs`): add a mapping for a new name, or it falls back to the sparkles icon. Bundled custom icons live in `icons/` as `vinopop-<concept>.svg` and `vinopop-<concept>-symbolic.svg` (drawn with SVG paths, not `<text>`).
 - Do not add `sys.path.insert` calls; `plugin_system/compat.py` exposes `classifier`, `plugin_base`, `actions`, and `settings` directly.
 
 ### Submitting a plugin to the built-in catalogue
@@ -103,9 +104,9 @@ Include:
 
 ## Development setup
 
-Run the app with system Python (needs distro GTK 4.14+ and libadwaita 1.5+). Test the X11 backend on Wayland with `GDK_BACKEND=x11`.
+Build the frontend with `cargo build --release --manifest-path gui/Cargo.toml` (`ui/gui_bridge.py` finds `gui/target/release/vinopop-gui` first), then run `./vinopop`.
 
-Tests and linters run without GTK or OpenVINO:
+Tests and linters run without OpenVINO:
 
 ```bash
 uv venv
@@ -119,13 +120,13 @@ Use `uv run poe fix` to format/fix lint issues, `uv run poe security` for Bandit
 git config core.hooksPath .githooks
 ```
 
-Run accessibility and GTK window tests under a virtual display:
+The frontend's window tests render every window headless with egui_kittest:
 
 ```bash
-xvfb-run -a dbus-run-session -- env VINOPOP_ATSPI_TEST=1 python3 -m pytest tests/test_a11y.py
+cargo test --manifest-path gui/Cargo.toml
 ```
 
-Give icon-only buttons a tooltip or accessible label (`update_property([Gtk.AccessibleProperty.LABEL], [...])`), and pair labels with fields via `label.set_mnemonic_widget(field)`.
+Use VinoUI's widgets (`Row`, `widgets::switch`, `widgets::icon_button`), which carry accessible names, and give any custom icon-only control a label.
 
 ## Pull requests
 

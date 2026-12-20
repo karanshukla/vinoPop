@@ -359,9 +359,9 @@ def _on_gtk_thread(fn, timeout_s: float, idle_add=None):
     import threading
 
     if idle_add is None:
-        from gi.repository import GLib
+        from ui import loop
 
-        idle_add = GLib.idle_add
+        idle_add = loop.idle_add
     done = threading.Event()
     box: dict = {}
 
@@ -416,6 +416,11 @@ def _capture_via_overlay(selector=None, idle_add=None) -> str | None:
         raise
     if not done.wait(_OVERLAY_PICK_TIMEOUT_S):
         return None
+    consume = getattr(selector, "consume_last_error", None)
+    if callable(consume):
+        err = consume()
+        if err is not None:
+            raise err
     return holder.get("path")
 
 

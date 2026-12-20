@@ -1,0 +1,607 @@
+//! Clipboard history & Snippets picker (`clipboard`) built with VinoUI.
+//!
+//! Reads a JSON snapshot of history + snippets on stdin and emits the chosen
+//! action JSON on stdout (`paste_history`, `paste_snippet`, `pin`, `delete_history`,
+//! `save_snippet`, `delete_snippet`, `cancel`).
+
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+use serde::{Deserialize, Serialize};
+use vino_ui::a11y;
+use vino_ui::eframe::{self, egui};
+use vino_ui::icons::Icon;
+use vino_ui::widgets::{self, Button, Row};
+use vino_ui::{logo, theme, window};
+
+use crate::state::{APP_ID, SettingsStore};
+use crate::window_chrome::{ChromeState, install_theme, standard_options};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryItem {
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub preview: String,
+    #[serde(default)]
+    pub timestamp: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SnippetItem {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub trigger: String,
+    #[serde(default)]
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ClipboardPayload {
+    #[serde(default)]
+    pub history: Vec<HistoryItem>,
+    #[serde(default)]
+    pub snippets: Vec<SnippetItem>,
+    #[serde(default)]
+    pub initial_tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ClipboardAction {
+    PasteHistory {
+        id: String,
+    },
+    PasteSnippet {
+        id: String,
+    },
+    PinHistory {
+        id: String,
+    },
+    DeleteHistory {
+        id: String,
+    },
+    SaveSnippet {
+        id: Option<String>,
+        name: String,
+        body: String,
+        trigger: String,
+        category: String,
+    },
+    DeleteSnippet {
+        id: String,
+    },
+    Cancel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardTab {
+    Recent,
+    Snippets,
+}
+
+struct SnippetEditor {
+    id: Option<String>,
+    name: String,
+    trigger: String,
+    category: String,
+    body: String,
+}
+
+pub struct ClipboardWindow {
+    pub tab: ClipboardTab,
+    pub history: Vec<HistoryItem>,
+    pub snippets: Vec<SnippetItem>,
+    pub search: String,
+    pub selected_idx: usize,
+    pub result: Option<ClipboardAction>,
+    chrome: ChromeState,
+    editor: Option<SnippetEditor>,
+    show_guide: bool,
+}
+
+impl ClipboardWindow {
+    pub fn new(payload: ClipboardPayload, theme_pref: &str) -> Self {
+        let tab = if payload
+            .initial_tab
+            .as_deref()
+            .is_some_and(|t| t.eq_ignore_ascii_case("snippets"))
+        {
+            ClipboardTab::Snippets
+        } else {
+            ClipboardTab::Recent
+        };
+        Self {
+            tab,
+            history: payload.history,
+            snippets: payload.snippets,
+            search: String::new(),
+            selected_idx: 0,
+            result: None,
+            chrome: ChromeState::new(theme_pref),
+            editor: None,
+            show_guide: false,
+        }
+    }
+
+    fn finish(&mut self, ctx: &egui::Context, action: ClipboardAction) {
+        if let Ok(line) = serde_json::to_string(&action) {
+            let mut out = io::stdout().lock();
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        }
+        self.result = Some(action);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.chrome.sync_on_focus(&ctx);
+        let p = theme::palette(&ctx);
+
+        let (esc, ctrl_tab, up_key, down_key, enter_key) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::Tab) && i.modifiers.ctrl,
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::Enter),
+            )
+        });
+
+        if esc {
+            if self.editor.is_some() {
+                self.editor = None;
+                return;
+            }
+            if self.show_guide {
+                self.show_guide = false;
+                return;
+            }
+            if !self.search.is_empty() {
+                self.search.clear();
+                self.selected_idx = 0;
+                return;
+            }
+            self.finish(&ctx, ClipboardAction::Cancel);
+            return;
+        }
+        let modal_open = self.editor.is_some() || self.show_guide;
+        let list_keys_active = !modal_open && ctx.memory(|m| m.focused().is_none());
+        if ctrl_tab && !modal_open {
+            self.tab = match self.tab {
+                ClipboardTab::Recent => ClipboardTab::Snippets,
+                ClipboardTab::Snippets => ClipboardTab::Recent,
+            };
+            self.selected_idx = 0;
+        }
+
+        let hdr = self.chrome.header_colors(&ctx);
+        egui::Panel::top("clipboard_header")
+            .frame(widgets::header_frame(hdr, p))
+            .show(ui, |ui| {
+                if self.chrome.app_title_bar {
+                    window::drag(ui, ui.clip_rect(), "header");
+                }
+                ui.horizontal(|ui| {
+                    logo::pop(ui, 20.0);
+                    ui.add_space(6.0);
+                    widgets::window_title(ui, "Clipboard & Snippets", hdr.text);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.chrome.app_title_bar {
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(window::controls_width(), window::BUTTON),
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                window::controls,
+                            );
+                            ui.add_space(6.0);
+                        }
+                        if ui.add(Button::ghost("Guide").small()).clicked() {
+                            self.show_guide = !self.show_guide;
+                        }
+                        if ui
+                            .add(Button::primary("New snippet").icon(Icon::Plus).small())
+                            .clicked()
+                        {
+                            self.editor = Some(SnippetEditor {
+                                id: None,
+                                name: String::new(),
+                                trigger: String::new(),
+                                category: String::new(),
+                                body: String::new(),
+                            });
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.horizontal(|ui| {
+                        a11y::tab_list(ui, "Clipboard tabs");
+                        if widgets::tab(ui, "Recent", self.tab == ClipboardTab::Recent, true, hdr)
+                            .clicked()
+                        {
+                            self.tab = ClipboardTab::Recent;
+                            self.selected_idx = 0;
+                        }
+                        if widgets::tab(
+                            ui,
+                            "Snippets",
+                            self.tab == ClipboardTab::Snippets,
+                            true,
+                            hdr,
+                        )
+                        .clicked()
+                        {
+                            self.tab = ClipboardTab::Snippets;
+                            self.selected_idx = 0;
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        widgets::search_field(
+                            ui,
+                            &mut self.search,
+                            "Filter…",
+                            "Filter clipboard",
+                            220.0,
+                        );
+                    });
+                });
+            });
+
+        let q = self.search.trim().to_ascii_lowercase();
+        let mut action_to_emit: Option<ClipboardAction> = None;
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(p.bg)
+                    .inner_margin(egui::Margin::same(16)),
+            )
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
+                    ClipboardTab::Recent => {
+                        let filtered: Vec<HistoryItem> = self
+                            .history
+                            .iter()
+                            .filter(|item| {
+                                q.is_empty()
+                                    || item.preview.to_ascii_lowercase().contains(&q)
+                                    || item.text.to_ascii_lowercase().contains(&q)
+                            })
+                            .cloned()
+                            .collect();
+                        if filtered.is_empty() {
+                            widgets::empty_state(ui, "No recent clipboard items.", |_| {});
+                            return;
+                        }
+                        self.selected_idx = self.selected_idx.min(filtered.len() - 1);
+                        if !modal_open {
+                            if down_key {
+                                self.selected_idx = (self.selected_idx + 1).min(filtered.len() - 1);
+                            }
+                            if up_key && self.selected_idx > 0 {
+                                self.selected_idx -= 1;
+                            }
+                            if enter_key
+                                && list_keys_active
+                                && let Some(item) = filtered.get(self.selected_idx)
+                            {
+                                action_to_emit = Some(ClipboardAction::PasteHistory {
+                                    id: item.id.clone(),
+                                });
+                            }
+                        }
+
+                        widgets::group(ui, |ui| {
+                            for (i, item) in filtered.iter().enumerate() {
+                                let label = if item.preview.is_empty() {
+                                    &item.text
+                                } else {
+                                    &item.preview
+                                };
+                                let title = truncate_one_line(label, 68);
+                                let selected = i == self.selected_idx;
+                                Row::new(&title).help(&item.timestamp).show(ui, |ui, _| {
+                                    ui.horizontal(|ui| {
+                                        let paste_btn = if selected {
+                                            Button::primary("Paste").small()
+                                        } else {
+                                            Button::secondary("Paste").small()
+                                        };
+                                        if ui.add(paste_btn).clicked() {
+                                            action_to_emit = Some(ClipboardAction::PasteHistory {
+                                                id: item.id.clone(),
+                                            });
+                                        }
+                                        if widgets::icon_button(
+                                            ui,
+                                            vino_ui::ButtonKind::Ghost,
+                                            Icon::Pin,
+                                            "Pin as snippet",
+                                        )
+                                        .clicked()
+                                        {
+                                            action_to_emit = Some(ClipboardAction::PinHistory {
+                                                id: item.id.clone(),
+                                            });
+                                        }
+                                        if widgets::icon_button(
+                                            ui,
+                                            vino_ui::ButtonKind::Ghost,
+                                            Icon::Trash,
+                                            "Delete",
+                                        )
+                                        .clicked()
+                                        {
+                                            action_to_emit = Some(ClipboardAction::DeleteHistory {
+                                                id: item.id.clone(),
+                                            });
+                                        }
+                                    });
+                                });
+                            }
+                        });
+                    }
+                    ClipboardTab::Snippets => {
+                        let filtered: Vec<SnippetItem> = self
+                            .snippets
+                            .iter()
+                            .filter(|s| {
+                                q.is_empty()
+                                    || s.name.to_ascii_lowercase().contains(&q)
+                                    || s.body.to_ascii_lowercase().contains(&q)
+                                    || s.trigger.to_ascii_lowercase().contains(&q)
+                                    || s.category.to_ascii_lowercase().contains(&q)
+                            })
+                            .cloned()
+                            .collect();
+                        if filtered.is_empty() {
+                            widgets::empty_state(
+                                ui,
+                                "No snippets yet. Pin a clipboard item or click New snippet.",
+                                |_| {},
+                            );
+                            return;
+                        }
+                        self.selected_idx = self.selected_idx.min(filtered.len() - 1);
+                        if !modal_open {
+                            if down_key {
+                                self.selected_idx = (self.selected_idx + 1).min(filtered.len() - 1);
+                            }
+                            if up_key && self.selected_idx > 0 {
+                                self.selected_idx -= 1;
+                            }
+                            if enter_key
+                                && list_keys_active
+                                && let Some(item) = filtered.get(self.selected_idx)
+                            {
+                                action_to_emit = Some(ClipboardAction::PasteSnippet {
+                                    id: item.id.clone(),
+                                });
+                            }
+                        }
+
+                        widgets::group(ui, |ui| {
+                            for (i, snip) in filtered.iter().enumerate() {
+                                let help = truncate_one_line(&snip.body, 72);
+                                let selected = i == self.selected_idx;
+                                Row::new(&snip.name).help(&help).show(ui, |ui, _| {
+                                    ui.horizontal(|ui| {
+                                        if !snip.trigger.is_empty() {
+                                            widgets::tag(ui, vino_ui::Tone::Neutral, &snip.trigger);
+                                        }
+                                        let paste_btn = if selected {
+                                            Button::primary("Paste").small()
+                                        } else {
+                                            Button::secondary("Paste").small()
+                                        };
+                                        if ui.add(paste_btn).clicked() {
+                                            action_to_emit = Some(ClipboardAction::PasteSnippet {
+                                                id: snip.id.clone(),
+                                            });
+                                        }
+                                        if widgets::icon_button(
+                                            ui,
+                                            vino_ui::ButtonKind::Ghost,
+                                            Icon::Edit,
+                                            "Edit snippet",
+                                        )
+                                        .clicked()
+                                        {
+                                            self.editor = Some(SnippetEditor {
+                                                id: Some(snip.id.clone()),
+                                                name: snip.name.clone(),
+                                                trigger: snip.trigger.clone(),
+                                                category: snip.category.clone(),
+                                                body: snip.body.clone(),
+                                            });
+                                        }
+                                        if widgets::icon_button(
+                                            ui,
+                                            vino_ui::ButtonKind::Ghost,
+                                            Icon::Trash,
+                                            "Delete snippet",
+                                        )
+                                        .clicked()
+                                        {
+                                            action_to_emit = Some(ClipboardAction::DeleteSnippet {
+                                                id: snip.id.clone(),
+                                            });
+                                        }
+                                    });
+                                });
+                            }
+                        });
+                    }
+                });
+            });
+
+        self.show_editor_modal(&ctx, &mut action_to_emit);
+        self.show_guide_modal(&ctx);
+
+        if let Some(action) = action_to_emit {
+            self.finish(&ctx, action);
+        }
+
+        if self.chrome.app_title_bar {
+            window::edges(ui);
+        }
+    }
+
+    fn show_editor_modal(&mut self, ctx: &egui::Context, action_out: &mut Option<ClipboardAction>) {
+        let Some(ed) = self.editor.as_mut() else {
+            return;
+        };
+        let mut close = false;
+        let mut save = false;
+        let title = if ed.id.is_some() {
+            "Edit snippet"
+        } else {
+            "New snippet"
+        };
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(true)
+            .default_size([480.0, 380.0])
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                widgets::group(ui, |ui| {
+                    Row::new("Name").show(ui, |ui, named| {
+                        named(ui.add(widgets::field(&mut ed.name, "Email sign-off", 240.0)));
+                    });
+                    Row::new("Trigger").show(ui, |ui, named| {
+                        named(ui.add(widgets::field(&mut ed.trigger, ";sig", 160.0)));
+                    });
+                    Row::new("Category").show(ui, |ui, named| {
+                        named(ui.add(widgets::field(&mut ed.category, "Work", 160.0)));
+                    });
+                });
+                ui.add_space(8.0);
+                ui.label("Body");
+                ui.add(
+                    egui::TextEdit::multiline(&mut ed.body)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(7),
+                );
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    for ph in ["{date}", "{time}", "{clipboard}", "{cursor}", "{ask:Name}"] {
+                        if ui.add(Button::secondary(ph).small()).clicked() {
+                            ed.body.push_str(ph);
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                let can_save = !ed.name.trim().is_empty() || !ed.body.trim().is_empty();
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(can_save, Button::primary("Save").small())
+                        .clicked()
+                    {
+                        save = true;
+                    }
+                    if ui.add(Button::secondary("Cancel").small()).clicked() {
+                        close = true;
+                    }
+                });
+            });
+
+        if save {
+            if let Some(e) = self.editor.take() {
+                *action_out = Some(ClipboardAction::SaveSnippet {
+                    id: e.id,
+                    name: e.name,
+                    body: e.body,
+                    trigger: e.trigger,
+                    category: e.category,
+                });
+            }
+        } else if close {
+            self.editor = None;
+        }
+    }
+
+    fn show_guide_modal(&mut self, ctx: &egui::Context) {
+        if !self.show_guide {
+            return;
+        }
+        let mut open = self.show_guide;
+        egui::Window::new("Snippet placeholders")
+            .open(&mut open)
+            .collapsible(false)
+            .default_size([460.0, 320.0])
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                let items = [
+                    ("{date}", "Current date (YYYY-MM-DD)"),
+                    ("{time}", "Current time (HH:MM)"),
+                    ("{clipboard}", "Current clipboard contents"),
+                    ("{cursor}", "Place the cursor here after pasting"),
+                    ("{var:name}", "Expand a custom snippet variable"),
+                    ("{ask:Label}", "Prompt for a value when pasting"),
+                    (
+                        "{shell:cmd}",
+                        "Run a shell command (if enabled in Settings)",
+                    ),
+                ];
+                widgets::group(ui, |ui| {
+                    for (token, desc) in items {
+                        Row::new(token).help(desc).show(ui, |_ui, _| {});
+                    }
+                });
+            });
+        self.show_guide = open;
+    }
+}
+
+fn truncate_one_line(s: &str, max_chars: usize) -> String {
+    let clean: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = clean.chars();
+    let head: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+impl eframe::App for ClipboardWindow {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        vino_ui::input::faster_touchpad(raw_input);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+pub fn run() -> ExitCode {
+    let store = SettingsStore::load();
+    let theme_pref = store.get_str("theme", "dark");
+    let mut buf = String::new();
+    let _ = io::stdin().read_to_string(&mut buf);
+    let payload: ClipboardPayload = serde_json::from_str(&buf).unwrap_or_default();
+    let app_title_bar = window::app_title_bar();
+    let options = standard_options(APP_ID, [600.0, 540.0], [360.0, 320.0], app_title_bar);
+    match eframe::run_native(
+        "vinoPop Clipboard",
+        options,
+        Box::new(move |cc| {
+            install_theme(&cc.egui_ctx, &theme_pref);
+            Ok(Box::new(ClipboardWindow::new(payload, &theme_pref)))
+        }),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("[vinopop-gui] clipboard picker failed: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
