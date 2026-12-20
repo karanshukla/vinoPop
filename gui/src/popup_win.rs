@@ -378,7 +378,7 @@ impl PopupApp {
 
         let button_size = st.button_size;
         let text_labels = st.text_labels;
-        let color_tiles = st.icon_style != "symbolic";
+        let color_tiles = !matches!(st.icon_style.as_str(), "glyph" | "symbolic");
         let selected = st.selected;
         let buttons = st.buttons.clone();
         let overflow_mode = st.overflow_mode.clone();
