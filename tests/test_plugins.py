@@ -1,4 +1,4 @@
-"""Every GTK-free bundled plugin imports and registers at least one action."""
+"""Every bundled plugin without PyGObject imports and registers at least one action."""
 
 import importlib
 from pathlib import Path
@@ -8,14 +8,14 @@ import pytest
 from plugin_system.plugin_base import Plugin
 
 PLUGINS = Path(__file__).resolve().parent.parent / "plugins_repo"
-GTK_FREE = sorted(
+GI_FREE = sorted(
     p.stem
     for p in PLUGINS.glob("*.py")
     if "gi.repository" not in p.read_text() and "import gi" not in p.read_text()
 )
 
 
-@pytest.mark.parametrize("name", GTK_FREE)
+@pytest.mark.parametrize("name", GI_FREE)
 def test_plugin_registers(name):
     registered: list[Plugin] = []
     importlib.import_module(name).register(registered.append)
@@ -121,7 +121,7 @@ def test_custom_tab_row_survives_a_malformed_recipe(recipe):
     try:
         from ui import plugin_manager
     except (ImportError, ValueError):
-        pytest.skip("needs GTK 4 + libadwaita")
+        pytest.skip("ui module unavailable on this machine")
     title, subtitle = plugin_manager._recipe_row_text(Path("a.json"), recipe, {})
     assert isinstance(title, str) and title
     assert isinstance(subtitle, str)
@@ -131,7 +131,7 @@ def test_custom_tab_flags_a_recipe_vinopop_stopped_bundling():
     try:
         from ui import plugin_manager
     except (ImportError, ValueError):
-        pytest.skip("needs GTK 4 + libadwaita")
+        pytest.skip("ui module unavailable on this machine")
     recipe = {"name": "define", "action": {"type": "open_url", "template": "x"}}
     _, subtitle = plugin_manager._recipe_row_text(
         Path("define.json"), recipe, {}, {"define.json": "Gone."}

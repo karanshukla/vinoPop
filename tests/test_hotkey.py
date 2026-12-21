@@ -33,7 +33,7 @@ def test_parse_rejects_unknown_modifiers_and_empty_strings():
 @pytest.mark.parametrize(
     "name",
     [
-        # Gdk.keyval_name() lower-cased, which is what the Settings recorder stores
+        # key names lower-cased, which is what the Settings recorder stores
         "page_up",
         "page_down",
         "kp_add",
@@ -99,7 +99,7 @@ def test_qt_keycode_for_recorded_names(qt_keycode, combo, expected):
 
 @pytest.mark.parametrize(
     "combo",
-    # The last is what GTK recorded for the Copilot key (XF86Assistant, no Qt key).
+    # The last is what the recorder stored for the Copilot key (XF86Assistant, no Qt key).
     ["", "ctrl+", "hyper+x", "ctrl+not_a_key", "shift+super+0x10081247"],
 )
 def test_qt_keycode_rejects_what_it_cannot_encode(qt_keycode, combo):

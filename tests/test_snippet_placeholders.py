@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-pytest.importorskip("gi")  # clipboard_history is a GTK plugin
+pytest.importorskip("gi")  # needs PyGObject (GLib/Gio)
 
 NOW = time.struct_time((2026, 5, 27, 14, 30, 0, 2, 147, -1))  # a Wednesday
 
@@ -15,7 +15,7 @@ def ch(monkeypatch):
     try:
         import clipboard_history
     except (ImportError, ValueError) as exc:
-        pytest.skip(f"GTK 4 unavailable: {exc}")
+        pytest.skip(f"optional dependency unavailable: {exc}")
     monkeypatch.setattr(clipboard_history.time, "localtime", lambda *_a: NOW)
     return clipboard_history
 

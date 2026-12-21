@@ -1,4 +1,4 @@
-"""What the Run-in-terminal confirm dialog shows (and runs), without GTK."""
+"""What the Run-in-terminal confirm dialog shows (and runs), without a display."""
 
 import pytest
 

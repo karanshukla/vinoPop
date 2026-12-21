@@ -1,5 +1,5 @@
 """platform_backend.detect() (#85): the KWin backend only on KDE Wayland,
-the X11 backend (XWayland on Wayland) everywhere else. No GTK needed."""
+the X11 backend (XWayland on Wayland) everywhere else. No display needed."""
 
 import pytest
 

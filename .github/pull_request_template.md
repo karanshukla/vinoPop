@@ -7,7 +7,7 @@
 - [ ] `uv run poe check` passes (ruff, format, mypy, pytest)
 - [ ] Ran it on a desktop, or said below why that wasn't possible
 
-CI has no display, no GTK and no OpenVINO. Say which of these applies:
+CI has no display and no OpenVINO. Say which of these applies:
 
 - [ ] Verified on KDE Plasma (Wayland)
 - [ ] Verified on GNOME

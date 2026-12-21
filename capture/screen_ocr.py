@@ -27,7 +27,7 @@ _CLIPBOARD_TOOL_TIMEOUT_S = 2.0
 _REGION_PICK_TIMEOUT_S = 60
 _SPECTACLE_TIMEOUT_S = 120
 _GRIM_TIMEOUT_S = 30
-_GTK_STEP_TIMEOUT_S = 5.0
+_UI_STEP_TIMEOUT_S = 5.0
 _OVERLAY_PICK_TIMEOUT_S = 180
 _PREVIEW_CHARS = 120
 
@@ -351,11 +351,11 @@ def _offer_describe(title: str, body: str, image: Path, ocr_text: str) -> None:
     threading.Thread(target=_wait, daemon=True, name="ocr-describe-offer").start()
 
 
-def _on_gtk_thread(fn, timeout_s: float, idle_add=None):
-    """Run fn() on the GTK main loop from a worker thread and hand back its
+def _on_main_thread(fn, timeout_s: float, idle_add=None):
+    """Run fn() on the main loop from a worker thread and hand back its
     result, re-raising what it raised (GLib would swallow it, leaving the
     caller waiting). TimeoutError when the loop didn't get to it in time
-    (pinned by `tests/test_screen_ocr.py::test_a_frozen_gtk_loop_is_a_timeout_not_a_hang`)."""
+    (pinned by `tests/test_screen_ocr.py::test_a_frozen_main_loop_is_a_timeout_not_a_hang`)."""
     import threading
 
     if idle_add is None:
@@ -376,7 +376,7 @@ def _on_gtk_thread(fn, timeout_s: float, idle_add=None):
 
     idle_add(_run)
     if not done.wait(timeout_s):
-        raise TimeoutError("the GTK main loop is busy")
+        raise TimeoutError("the main loop is busy")
     if "error" in box:
         raise box["error"]
     return box.get("value")
@@ -384,11 +384,11 @@ def _on_gtk_thread(fn, timeout_s: float, idle_add=None):
 
 def _capture_via_overlay(selector=None, idle_add=None) -> str | None:
     """Drive the overlay selector from a worker thread and return the cropped
-    PNG path (None if the user cancelled). Only the GTK steps hop to the main
+    PNG path (None if the user cancelled). Only the UI steps hop to the main
     thread; the screen grab, a tool run that takes a good part of a second,
     stays here so the main loop keeps responding (pinned by
-    `tests/test_screen_ocr.py::test_overlay_grabs_on_the_worker_and_shows_on_the_gtk_thread`,
-    `tests/test_screen_ocr.py::test_overlay_asks_the_pointer_off_the_gtk_thread_with_several_monitors`).
+    `tests/test_screen_ocr.py::test_overlay_grabs_on_the_worker_and_shows_on_the_main_thread`,
+    `tests/test_screen_ocr.py::test_overlay_asks_the_pointer_off_the_main_thread_with_several_monitors`).
     `selector` and `idle_add` are for the tests."""
     import threading
 
@@ -396,9 +396,9 @@ def _capture_via_overlay(selector=None, idle_add=None) -> str | None:
         from capture import ocr_selector as selector  # type: ignore[no-redef]
 
     pointer = None
-    if _on_gtk_thread(selector.monitor_count, _GTK_STEP_TIMEOUT_S, idle_add) > 1:
+    if _on_main_thread(selector.monitor_count, _UI_STEP_TIMEOUT_S, idle_add) > 1:
         pointer = selector.pointer_hint()
-    monitor = _on_gtk_thread(lambda: selector.pick_monitor(pointer), _GTK_STEP_TIMEOUT_S, idle_add)
+    monitor = _on_main_thread(lambda: selector.pick_monitor(pointer), _UI_STEP_TIMEOUT_S, idle_add)
     shot = selector.grab(monitor)
     if not shot:
         raise RuntimeError("could not grab the screen for the overlay")
@@ -410,7 +410,7 @@ def _capture_via_overlay(selector=None, idle_add=None) -> str | None:
         done.set()
 
     try:
-        _on_gtk_thread(lambda: selector.show(shot, _cb, monitor), _GTK_STEP_TIMEOUT_S, idle_add)
+        _on_main_thread(lambda: selector.show(shot, _cb, monitor), _UI_STEP_TIMEOUT_S, idle_add)
     except Exception:
         _unlink(Path(shot))
         raise

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("gi")  # clipboard_history is a GTK plugin
+pytest.importorskip("gi")  # needs PyGObject (GLib/Gio)
 
 
 @pytest.fixture
@@ -14,7 +14,7 @@ def ch():
     try:
         import clipboard_history
     except (ImportError, ValueError) as exc:
-        pytest.skip(f"GTK 4 unavailable: {exc}")
+        pytest.skip(f"optional dependency unavailable: {exc}")
     return clipboard_history
 
 

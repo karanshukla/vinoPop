@@ -247,7 +247,7 @@ def ai_bubble():
     try:
         from ui import ai_bubble
     except (ImportError, ValueError) as exc:
-        pytest.skip(f"GTK 4 unavailable: {exc}")
+        pytest.skip(f"optional dependency unavailable: {exc}")
     return ai_bubble
 
 
@@ -286,7 +286,7 @@ def test_ocr_capture_argv_per_monitor():
     try:
         from capture import ocr_selector
     except (ImportError, ValueError) as exc:
-        pytest.skip(f"GTK 4 unavailable: {exc}")
+        pytest.skip(f"optional dependency unavailable: {exc}")
     argv = ocr_selector._capture_argv
     assert argv("spectacle", "/t.png") == ["spectacle", "-f", "-b", "-n", "-o", "/t.png"]
     assert argv("spectacle", "/t.png", RIGHT)[:2] == ["spectacle", "-m"]

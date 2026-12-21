@@ -17,7 +17,7 @@ from vino_ai import models  # noqa: E402
 
 @pytest.fixture
 def start_app(monkeypatch, tmp_path):
-    """Build main.App with the GTK, X11 and hotkey parts stubbed out.
+    """Build main.App with the UI, X11 and hotkey parts stubbed out.
     Returns (start(stored settings or None), snapshot_download calls)."""
     calls = []
     fake_hub = types.ModuleType("huggingface_hub")

@@ -1,4 +1,4 @@
-"""install.sh --uninstall [--purge] in a throwaway HOME. Needs no GTK: the
+"""install.sh --uninstall [--purge] in a throwaway HOME. Needs no display: the
 uninstall path runs before the dependency checks."""
 
 import os
