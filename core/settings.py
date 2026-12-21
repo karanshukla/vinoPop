@@ -159,9 +159,13 @@ class Settings:
         return False
 
     def reload(self) -> None:
-        self._data = {}
+        """Read the file again. Other threads keep reading the old values until
+        the new ones are in (pinned by
+        `tests/test_settings.py::test_reload_never_exposes_an_empty_store`)."""
         self._mtime_ns = self._stat_mtime_ns()
-        if self.path.is_file():
+        if not self.path.is_file():
+            self._data = {}
+        else:
             make_private(self.path)  # files from older versions were 0644
             try:
                 with self.path.open("r", encoding="utf-8") as f:
@@ -171,11 +175,13 @@ class Settings:
                     self._migrate()
                 else:
                     print(f"[settings] {self.path} is not a JSON object, ignoring")
+                    self._data = {}
                     self._keep_backup()
             # ValueError covers JSONDecodeError and UnicodeDecodeError (a
             # hand edit saved as latin-1).
             except (OSError, ValueError) as exc:
                 print(f"[settings] failed to read {self.path}: {exc}")
+                self._data = {}
                 self._keep_backup()
 
     def _migrate(self) -> None:

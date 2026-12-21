@@ -173,7 +173,7 @@ impl ClipboardWindow {
             return;
         }
         let modal_open = self.editor.is_some() || self.show_guide;
-        let list_keys_active = !modal_open && ctx.memory(|m| m.focused().is_none());
+        let mut list_keys_active = !modal_open && ctx.memory(|m| m.focused().is_none());
         if ctrl_tab && !modal_open {
             self.tab = match self.tab {
                 ClipboardTab::Recent => ClipboardTab::Snippets,
@@ -243,13 +243,18 @@ impl ClipboardWindow {
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        widgets::search_field(
+                        let search = widgets::search_field(
                             ui,
                             &mut self.search,
                             "Filter…",
                             "Filter clipboard",
                             220.0,
                         );
+                        if search.changed() {
+                            self.selected_idx = 0;
+                        }
+                        // Enter leaves the field: it pastes the top match.
+                        list_keys_active |= !modal_open && search.lost_focus();
                     });
                 });
             });

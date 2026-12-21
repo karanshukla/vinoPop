@@ -16,7 +16,8 @@ use vino_ui::{theme, window};
 
 use crate::state::{APP_ID, SettingsStore};
 use crate::window_chrome::{
-    ChromeState, fullscreen_options, install_theme, ocr_overlay_options, standard_options,
+    ChromeState, combo_list, fullscreen_options, install_theme, ocr_overlay_options,
+    standard_options,
 };
 
 // ── Confirm Run in Terminal ───────────────────────────────────────────────────
@@ -112,13 +113,18 @@ impl ConfirmRunApp {
                     "Review this command before running it in your terminal:",
                 );
                 ui.add_space(8.0);
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.command)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(5)
-                        .interactive(self.editing),
-                );
+                // Scrolls, so a long command never pushes the buttons out of view.
+                egui::ScrollArea::vertical()
+                    .max_height((ui.available_height() - 52.0).max(60.0))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.command)
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(5)
+                                .interactive(self.editing),
+                        );
+                    });
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if ui.add(Button::secondary("Cancel").small()).clicked() {
@@ -771,10 +777,17 @@ pub fn run_ocr_select(image_path: PathBuf, output_path: Option<PathBuf>) -> Exit
 
 // ── Ask Placeholders ({ask:...} snippet variables) ────────────────────────────
 
+/// One `{ask:Label}` field, or `{ask:Label|A|B}` with its choices.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AskField {
+    pub label: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct AskPlaceholdersInput {
-    #[serde(default)]
-    fields: Vec<String>,
+    fields: Vec<AskField>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -784,27 +797,39 @@ struct AskPlaceholdersOutput {
 }
 
 pub struct AskPlaceholdersApp {
-    fields: Vec<(String, String)>,
+    fields: Vec<(AskField, String)>,
     chrome: ChromeState,
     pub submitted: Option<bool>,
 }
 
 impl AskPlaceholdersApp {
-    pub fn new(fields: Vec<String>, theme_pref: &str) -> Self {
+    pub fn new(fields: Vec<AskField>, theme_pref: &str) -> Self {
         Self {
-            fields: fields.into_iter().map(|f| (f, String::new())).collect(),
+            fields: fields
+                .into_iter()
+                .map(|f| {
+                    let first = f.options.first().cloned().unwrap_or_default();
+                    (f, first)
+                })
+                .collect(),
             chrome: ChromeState::new(theme_pref),
             submitted: None,
         }
     }
 
+    pub fn values(&self) -> std::collections::BTreeMap<String, String> {
+        self.fields
+            .iter()
+            .map(|(field, value)| (field.label.clone(), value.clone()))
+            .collect()
+    }
+
     fn finish(&mut self, ctx: &egui::Context, cancelled: bool) {
-        let mut values = std::collections::BTreeMap::new();
-        if !cancelled {
-            for (k, v) in &self.fields {
-                values.insert(k.clone(), v.clone());
-            }
-        }
+        let values = if cancelled {
+            std::collections::BTreeMap::new()
+        } else {
+            self.values()
+        };
         let out = AskPlaceholdersOutput { cancelled, values };
         if let Ok(line) = serde_json::to_string(&out) {
             let mut stdout = io::stdout().lock();
@@ -857,9 +882,19 @@ impl AskPlaceholdersApp {
             )
             .show(ui, |ui| {
                 widgets::group(ui, |ui| {
-                    for (label, value) in &mut self.fields {
+                    for (field, value) in &mut self.fields {
+                        let label = &field.label;
                         Row::new(label).show(ui, |ui, named| {
-                            named(ui.add(widgets::field(value, label, 240.0)));
+                            if field.options.is_empty() {
+                                named(ui.add(widgets::field(value, label, 240.0)));
+                                return;
+                            }
+                            let labels: Vec<&str> =
+                                field.options.iter().map(String::as_str).collect();
+                            let mut idx = labels.iter().position(|o| o == value).unwrap_or(0);
+                            if named(combo_list(ui, label, &mut idx, &labels, 240.0)).changed() {
+                                *value = field.options[idx].clone();
+                            }
                         });
                     }
                 });
@@ -902,8 +937,13 @@ pub fn run_ask_placeholders() -> ExitCode {
     let theme_pref = store.get_str("theme", "dark");
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
-    let input = serde_json::from_str::<AskPlaceholdersInput>(&buf)
-        .unwrap_or(AskPlaceholdersInput { fields: Vec::new() });
+    let input = match serde_json::from_str::<AskPlaceholdersInput>(&buf) {
+        Ok(input) => input,
+        Err(err) => {
+            eprintln!("[vinopop-gui] ask-placeholders bad input: {err}");
+            return ExitCode::from(2);
+        }
+    };
     let app_title_bar = window::app_title_bar();
     let h = (140.0 + (input.fields.len().max(1) as f32) * 48.0).min(480.0);
     let options = standard_options(APP_ID, [460.0, h], [340.0, 180.0], app_title_bar);

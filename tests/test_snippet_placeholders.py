@@ -106,3 +106,27 @@ def test_var_comes_from_the_snippet_variables_setting(ch, monkeypatch):
     stored = {"snippet_variables": {"email": "a@example.org"}}
     monkeypatch.setattr(ch, "_settings", type("S", (), {"get": lambda _s, k, d=None: stored[k]})())
     assert render(ch, "{var:email}|{var:missing}|")[0] == "a@example.org||"
+
+
+def test_the_ask_dialog_gets_labels_and_choices(ch, monkeypatch):
+    from ui import gui_bridge
+
+    sent = []
+
+    def fake_dialog(_args, payload):
+        sent.append(payload)
+        return {"cancelled": False, "values": {"Name": "Ada", "Status": "Open"}}
+
+    monkeypatch.setattr(gui_bridge, "run_dialog", fake_dialog)
+    rendered = ch.render_placeholders(
+        "{ask:Name}: {ask:Status|Open|Closed}", ch._ask_placeholders_dialog
+    )
+    assert rendered == ("Ada: Open", 0, False)
+    assert sent == [
+        {
+            "fields": [
+                {"label": "Name", "options": []},
+                {"label": "Status", "options": ["Open", "Closed"]},
+            ]
+        }
+    ]

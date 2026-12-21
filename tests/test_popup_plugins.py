@@ -106,3 +106,12 @@ def test_no_matching_plugin_sends_nothing(settings):
     popup.show_for("hello", 10, 10, ContentType.PLAIN_TEXT)
     assert popup._client.sent == []
     assert not popup.visible
+
+
+def test_a_long_row_is_centred_by_its_full_width(settings):
+    plugin_loader._PLUGINS.extend(_plugin(f"p{i}") for i in range(20))
+    popup = popup_mod.PopupWindow()
+    popup.show_for("hello", 1000, 500, ContentType.PLAIN_TEXT)
+    (show,) = popup._client.sent
+    row_width = 20 * (settings["popup_button_size"] + 18) + 18
+    assert show["x"] == 1000 - row_width // 2

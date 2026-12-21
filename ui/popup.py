@@ -25,6 +25,7 @@ log = logging.getLogger("vinopop.popup")
 _POINTER_GAP_Y = 44
 _SELECTION_GAP_Y = 12
 _EDGE_MARGIN = 8
+_MAX_BAR_WIDTH = 1600
 
 _last_activated_by_keyboard = False
 
@@ -230,9 +231,9 @@ class PopupWindow:
         btn_size = max(16, min(32, settings.get_int("popup_button_size")))
         text_labels = bool(settings.get("popup_text_labels"))
         max_btns = max(4, min(40, settings.get_int("max_popup_buttons")))
-        cols = min(max(count, 1), max_btns, 12)
-        item_w = btn_size + (78 if text_labels else 14)
-        w = max(120, min(760, cols * item_w + 18))
+        cols = min(max(count, 1), max_btns)
+        item_w = btn_size + (78 if text_labels else 18)
+        w = max(120, min(_MAX_BAR_WIDTH, cols * item_w + 18))
         h = btn_size + 30
         return w, h
 

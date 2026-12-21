@@ -1,7 +1,7 @@
 //! Shared XDG paths, settings JSON persistence, daemon signaling, and icon mapping
 //! between the Python `vinoPop` daemon and the Rust `vinopop-gui` VinoUI windows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -91,28 +91,65 @@ pub fn vinopop_bin() -> String {
     "vinopop".to_owned()
 }
 
-/// Send a `--trigger <action>` signal to the running `vinoPop` daemon in the background.
-pub fn trigger_daemon(action: &str) {
-    let bin = vinopop_bin();
-    let py = std::env::var("VINOPOP_PYTHON")
+/// The command that runs `vinopop`: the repo's Python script goes through
+/// `VINOPOP_PYTHON`, the daemon's own interpreter, or a venv's packages
+/// (offline AI, GLib) are missing from what it starts.
+pub fn launcher_argv() -> Vec<String> {
+    let python = std::env::var("VINOPOP_PYTHON")
         .ok()
         .filter(|s| !s.trim().is_empty());
-    let action = action.to_owned();
-    std::thread::spawn(move || {
-        // When `VINOPOP_BIN` points at the repo's Python `vinopop` script, run it
-        // with `VINOPOP_PYTHON` so venv/system-site-packages (GLib/Gio) match the daemon.
-        let is_py_script = fs::read(&bin).ok().is_some_and(|b| {
-            b.starts_with(b"#!") && b[..b.len().min(64)].windows(6).any(|w| w == b"python")
-        });
-        let status = if let (true, Some(python)) = (is_py_script, py) {
-            Command::new(python)
-                .args([&bin, "--trigger", &action])
-                .status()
-        } else {
-            Command::new(&bin).args(["--trigger", &action]).status()
-        };
-        let _ = status;
+    launcher_argv_for(vinopop_bin(), python)
+}
+
+fn launcher_argv_for(bin: String, python: Option<String>) -> Vec<String> {
+    let is_py_script = fs::read(&bin).ok().is_some_and(|b| {
+        b.starts_with(b"#!") && b[..b.len().min(64)].windows(6).any(|w| w == b"python")
     });
+    match python {
+        Some(python) if is_py_script => vec![python, bin],
+        _ => vec![bin],
+    }
+}
+
+/// Send a `--trigger <action>` signal to the running `vinoPop` daemon. The
+/// process starts before this returns, so a window closing right after still
+/// gets its signal out.
+pub fn trigger_daemon(action: &str) {
+    let argv = launcher_argv();
+    if let Ok(mut child) = Command::new(&argv[0])
+        .args(&argv[1..])
+        .args(["--trigger", action])
+        .spawn()
+    {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// One argument of a Desktop Entry `Exec=` line, as `_exec_quote` in
+/// `core/autostart.py` writes it.
+fn exec_quote(arg: &str) -> String {
+    let arg = arg.replace('%', "%%");
+    let special = " \t\n\"'\\><~|&;$*?#()`%";
+    if !arg.is_empty() && !arg.contains(|c| special.contains(c)) {
+        return arg;
+    }
+    let mut quoted = String::new();
+    for c in arg.chars() {
+        if matches!(c, '\\' | '"' | '`' | '$') {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    format!("\"{}\"", quoted.replace('\\', "\\\\"))
+}
+
+/// The `Exec=` value that starts vinoPop at login.
+pub fn autostart_exec() -> String {
+    launcher_argv()
+        .iter()
+        .map(|arg| exec_quote(arg))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Open a path or URL with `xdg-open` in the background.
@@ -128,6 +165,21 @@ pub fn open_with_xdg(target: &str) {
 pub struct SettingsStore {
     pub path: PathBuf,
     pub data: Map<String, Value>,
+    /// Keys set here since the last save: all that save() writes, so what the
+    /// daemon or another window saved meanwhile survives.
+    changed: BTreeSet<String>,
+    reset: bool,
+}
+
+/// What a reset leaves alone (`RESET_KEEPS` in `core/settings.py`).
+const RESET_KEEPS: [&str; 2] = ["disabled_plugins", "plugin_order"];
+
+fn read_settings(path: &Path) -> Option<Map<String, Value>> {
+    let text = fs::read_to_string(path).ok()?;
+    match serde_json::from_str(&text).ok()? {
+        Value::Object(map) => Some(map),
+        _ => None,
+    }
 }
 
 /// `core/settings.py`'s `DEFAULTS`, exported to `data/settings-defaults.json`
@@ -152,19 +204,28 @@ impl SettingsStore {
     }
 
     pub fn load_from(path: PathBuf) -> Self {
-        let data = fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
-        Self { path, data }
+        let data = read_settings(&path).unwrap_or_default();
+        Self {
+            path,
+            data,
+            changed: BTreeSet::new(),
+            reset: false,
+        }
     }
 
-    pub fn save(&self) -> Result<(), String> {
+    pub fn save(&mut self) -> Result<(), String> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("create settings dir: {e}"))?;
         }
-        let mut merged = self.data.clone();
+        let mut merged = read_settings(&self.path).unwrap_or_else(|| self.data.clone());
+        if self.reset {
+            merged.retain(|key, _| RESET_KEEPS.contains(&key.as_str()));
+        }
+        for key in &self.changed {
+            if let Some(value) = self.data.get(key) {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
         if merged
             .get(VERSION_KEY)
             .and_then(Value::as_i64)
@@ -172,7 +233,7 @@ impl SettingsStore {
         {
             merged.insert(VERSION_KEY.to_owned(), Value::from(SETTINGS_VERSION));
         }
-        let bytes = serde_json::to_string_pretty(&Value::Object(merged))
+        let bytes = serde_json::to_string_pretty(&merged)
             .map_err(|e| format!("serialize settings: {e}"))?;
         let tmp = self.path.with_extension("json.tmp");
         fs::write(&tmp, format!("{bytes}\n")).map_err(|e| format!("write temp settings: {e}"))?;
@@ -182,6 +243,9 @@ impl SettingsStore {
             let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
         }
         fs::rename(&tmp, &self.path).map_err(|e| format!("rename settings: {e}"))?;
+        self.data = merged;
+        self.changed.clear();
+        self.reset = false;
         Ok(())
     }
 
@@ -225,21 +289,26 @@ impl SettingsStore {
             .unwrap_or_default()
     }
 
+    fn set(&mut self, key: &str, val: Value) {
+        self.data.insert(key.to_owned(), val);
+        self.changed.insert(key.to_owned());
+    }
+
     pub fn set_bool(&mut self, key: &str, val: bool) {
-        self.data.insert(key.to_owned(), Value::from(val));
+        self.set(key, Value::from(val));
     }
 
     pub fn set_i64(&mut self, key: &str, val: i64) {
-        self.data.insert(key.to_owned(), Value::from(val));
+        self.set(key, Value::from(val));
     }
 
     pub fn set_str(&mut self, key: &str, val: impl Into<String>) {
-        self.data.insert(key.to_owned(), Value::from(val.into()));
+        self.set(key, Value::from(val.into()));
     }
 
     pub fn set_string_list(&mut self, key: &str, vals: &[String]) {
         let arr = vals.iter().map(|s| Value::from(s.as_str())).collect();
-        self.data.insert(key.to_owned(), Value::Array(arr));
+        self.set(key, Value::Array(arr));
     }
 
     pub fn set_string_map(&mut self, key: &str, map: &BTreeMap<String, String>) {
@@ -247,22 +316,15 @@ impl SettingsStore {
             .iter()
             .map(|(k, v)| (k.clone(), Value::from(v.as_str())))
             .collect();
-        self.data.insert(key.to_owned(), Value::Object(obj));
+        self.set(key, Value::Object(obj));
     }
 
     /// Reset preferences to defaults while preserving `disabled_plugins` and `plugin_order`.
     pub fn reset_to_defaults(&mut self) {
-        let disabled = self.data.get("disabled_plugins").cloned();
-        let order = self.data.get("plugin_order").cloned();
-        self.data.clear();
         self.data
-            .insert(VERSION_KEY.to_owned(), Value::from(SETTINGS_VERSION));
-        if let Some(v) = disabled {
-            self.data.insert("disabled_plugins".to_owned(), v);
-        }
-        if let Some(v) = order {
-            self.data.insert("plugin_order".to_owned(), v);
-        }
+            .retain(|key, _| RESET_KEEPS.contains(&key.as_str()));
+        self.changed.clear();
+        self.reset = true;
     }
 }
 
@@ -488,5 +550,63 @@ pub fn format_bytes(bytes: u64) -> String {
         format!("{:.0} KB", b / KB)
     } else {
         format!("{bytes} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_keeps_what_another_process_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut window = SettingsStore::load_from(path.clone());
+        let mut other = SettingsStore::load_from(path.clone());
+        other.set_string_list("plugin_order", &["copy".into()]);
+        other.save().unwrap();
+        window.set_str("theme", "light");
+        window.save().unwrap();
+        let saved = SettingsStore::load_from(path);
+        assert_eq!(saved.get_string_list("plugin_order"), ["copy"]);
+        assert_eq!(saved.get_str("theme", ""), "light");
+    }
+
+    #[test]
+    fn reset_drops_saved_preferences_and_keeps_plugin_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut store = SettingsStore::load_from(path.clone());
+        store.set_str("theme", "light");
+        store.set_string_list("disabled_plugins", &["qr".into()]);
+        store.save().unwrap();
+        store.reset_to_defaults();
+        store.save().unwrap();
+        let saved = SettingsStore::load_from(path);
+        assert!(!saved.data.contains_key("theme"));
+        assert_eq!(saved.get_string_list("disabled_plugins"), ["qr"]);
+    }
+
+    #[test]
+    fn the_python_launcher_runs_on_the_daemons_interpreter() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("vinopop");
+        fs::write(&script, "#!/usr/bin/env python3\n").unwrap();
+        let bin = script.to_string_lossy().into_owned();
+        let python = Some("/venv/bin/python".to_owned());
+        assert_eq!(
+            launcher_argv_for(bin.clone(), python.clone()),
+            ["/venv/bin/python", &bin]
+        );
+        fs::write(&script, "#!/bin/bash\n").unwrap();
+        assert_eq!(launcher_argv_for(bin.clone(), python), [bin]);
+    }
+
+    #[test]
+    fn exec_arguments_are_quoted_like_core_autostart() {
+        assert_eq!(exec_quote("/usr/bin/python3"), "/usr/bin/python3");
+        assert_eq!(exec_quote("/My Code/vinopop"), "\"/My Code/vinopop\"");
+        assert_eq!(exec_quote("/a%b"), "\"/a%%b\"");
+        assert_eq!(exec_quote("/a$b"), "\"/a\\\\$b\"");
     }
 }
