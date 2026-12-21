@@ -313,7 +313,7 @@ impl ClipboardWindow {
                                 let title = truncate_one_line(label, 68);
                                 let selected = i == self.selected_idx;
                                 Row::new(&title).help(&item.timestamp).show(ui, |ui, _| {
-                                    ui.horizontal(|ui| {
+                                    crate::controls::in_order(ui, |ui| {
                                         let paste_btn = if selected {
                                             Button::primary("Paste").small()
                                         } else {
@@ -397,7 +397,7 @@ impl ClipboardWindow {
                                 let help = truncate_one_line(&snip.body, 72);
                                 let selected = i == self.selected_idx;
                                 Row::new(&snip.name).help(&help).show(ui, |ui, _| {
-                                    ui.horizontal(|ui| {
+                                    crate::controls::in_order(ui, |ui| {
                                         if !snip.trigger.is_empty() {
                                             widgets::tag(ui, vino_ui::Tone::Neutral, &snip.trigger);
                                         }

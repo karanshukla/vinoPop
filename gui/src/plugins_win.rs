@@ -605,7 +605,7 @@ impl PluginManagerWindow {
                 };
                 let desc = entry.description.replace('→', "->").replace('↔', "<->");
                 Row::new(title).help(&desc).show(ui, |ui, _| {
-                    ui.horizontal(|ui| {
+                    crate::controls::in_order(ui, |ui| {
                         if !entry.category.is_empty() {
                             widgets::tag(ui, Tone::Neutral, &entry.category);
                         }
@@ -780,7 +780,7 @@ impl PluginManagerWindow {
         widgets::group(ui, |ui| {
             for (idx, item) in self.order_items.iter().enumerate() {
                 Row::new(item).show(ui, |ui, _| {
-                    ui.horizontal(|ui| {
+                    crate::controls::in_order(ui, |ui| {
                         if ui
                             .add_enabled(
                                 idx > 0,
@@ -910,7 +910,7 @@ impl PluginManagerWindow {
                                     )));
                                 });
                             Row::new("Icon").show(ui, |ui, _| {
-                                ui.horizontal(|ui| {
+                                crate::controls::in_order(ui, |ui| {
                                     icons::icon(ui, map_icon_name(&wiz.recipe.icon), 18.0, p.text);
                                     widgets::mono(ui, &wiz.recipe.icon);
                                     if ui
