@@ -196,16 +196,14 @@ impl PopupState {
                 .sum();
             btns_w + (extra_slot as f32) * (self.button_size + 18.0) + 24.0
         } else {
-            let cols = (count + extra_slot).min(12) as f32;
-            cols * (self.button_size + 16.0) + 20.0
+            (count + extra_slot) as f32 * (self.button_size + 18.0) + 18.0
         };
         let rows = if has_overflow && (self.overflow_mode == "wrap" || self.expanded) {
             2.0
         } else {
             1.0
         };
-        let max_w = if self.text_labels { 1400.0 } else { 760.0 };
-        let w = row1_w.clamp(120.0, max_w);
+        let w = row1_w.clamp(120.0, 1600.0);
         let h = rows * (self.button_size + 16.0) + 14.0;
         [w, h]
     }

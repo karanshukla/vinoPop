@@ -101,6 +101,9 @@ pub struct RecipeAction {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<serde_json::Value>,
+    /// Keys the wizard has no field for, written back as they were.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for RecipeAction {
@@ -110,6 +113,7 @@ impl Default for RecipeAction {
             template: "https://example.com/?q={text_url}".to_owned(),
             title: None,
             steps: Vec::new(),
+            extra: serde_json::Map::new(),
         }
     }
 }
@@ -125,10 +129,15 @@ pub struct RecipeData {
     pub icon: String,
     #[serde(default)]
     pub content_types: Vec<String>,
-    #[serde(default = "default_recipe_priority")]
+    #[serde(default = "unset_recipe_priority")]
     pub priority: i32,
     #[serde(default)]
     pub action: RecipeAction,
+    #[serde(default = "enabled_by_default", skip_serializing_if = "is_true")]
+    pub enabled: bool,
+    /// Keys the wizard has no field for, written back as they were.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl RecipeData {
@@ -145,8 +154,22 @@ fn default_recipe_version() -> u32 {
     1
 }
 
+/// A new recipe's priority.
 fn default_recipe_priority() -> i32 {
     50
+}
+
+/// What `recipe_loader.load_recipes` gives a recipe that doesn't say.
+fn unset_recipe_priority() -> i32 {
+    200
+}
+
+fn enabled_by_default() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 fn default_recipe_icon() -> String {
@@ -167,6 +190,8 @@ impl Default for RecipeData {
             content_types: Vec::new(),
             priority: default_recipe_priority(),
             action: RecipeAction::default(),
+            enabled: true,
+            extra: serde_json::Map::new(),
         }
     }
 }
@@ -285,16 +310,10 @@ impl PluginManagerWindow {
     }
 
     fn save_and_reload(&mut self) {
-        let disabled = self.store.get_string_list("disabled_plugins");
-        let order = self.store.get_string_list("plugin_order");
-        let mut latest = SettingsStore::load();
-        latest.set_string_list("disabled_plugins", &disabled);
-        latest.set_string_list("plugin_order", &order);
-        if let Err(err) = latest.save() {
+        if let Err(err) = self.store.save() {
             self.toast = Some((Tone::Error, format!("Could not save settings: {err}")));
             return;
         }
-        self.store = latest;
         trigger_daemon("reload-plugins");
     }
 
@@ -695,10 +714,11 @@ impl PluginManagerWindow {
         let mut edit_req: Option<(PathBuf, RecipeData)> = None;
         let mut delete_req: Option<PathBuf> = None;
         let mut disabled_changed = false;
+        let mut switch_on: Option<(PathBuf, RecipeData)> = None;
 
         widgets::group(ui, |ui| {
             for (path, recipe) in &self.recipes {
-                let mut enabled = !disabled.contains(&recipe.name);
+                let mut enabled = recipe.enabled && !disabled.contains(&recipe.name);
                 let help = format!("{} · {}", recipe.name, recipe.action.kind);
                 Row::new(recipe.display_label())
                     .help(&help)
@@ -707,6 +727,9 @@ impl PluginManagerWindow {
                             if widgets::switch(ui, &mut enabled, &recipe.name).changed() {
                                 if enabled {
                                     disabled.remove(&recipe.name);
+                                    if !recipe.enabled {
+                                        switch_on = Some((path.clone(), recipe.clone()));
+                                    }
                                 } else {
                                     disabled.insert(recipe.name.clone());
                                 }
@@ -723,6 +746,14 @@ impl PluginManagerWindow {
             }
         });
 
+        if let Some((path, mut recipe)) = switch_on {
+            recipe.enabled = true;
+            if let Err(err) = write_recipe(&path, &recipe) {
+                self.toast = Some((Tone::Error, err));
+                return;
+            }
+            self.refresh_all();
+        }
         if disabled_changed {
             let mut list: Vec<String> = disabled.into_iter().collect();
             list.sort();
@@ -1054,21 +1085,14 @@ impl PluginManagerWindow {
                 Some(path) => path,
                 None => unique_recipe_path(&dir, &recipe.name),
             };
-            match serde_json::to_string_pretty(&recipe) {
-                Ok(json) => {
-                    if let Err(err) = fs::write(&target, format!("{json}\n")) {
-                        self.toast = Some((Tone::Error, format!("Save recipe failed: {err}")));
-                    } else {
-                        self.wizard = None;
-                        self.toast =
-                            Some((Tone::Info, format!("Saved {}.", recipe.display_label())));
-                        self.refresh_all();
-                        trigger_daemon("reload-plugins");
-                    }
+            match write_recipe(&target, &recipe) {
+                Ok(()) => {
+                    self.wizard = None;
+                    self.toast = Some((Tone::Info, format!("Saved {}.", recipe.display_label())));
+                    self.refresh_all();
+                    trigger_daemon("reload-plugins");
                 }
-                Err(err) => {
-                    self.toast = Some((Tone::Error, format!("Serialize recipe failed: {err}")));
-                }
+                Err(err) => self.toast = Some((Tone::Error, err)),
             }
         }
     }
@@ -1144,6 +1168,12 @@ fn list_installed_py() -> Vec<(String, Vec<String>)> {
         .collect();
     files.sort_by(|a, b| a.0.cmp(&b.0));
     files
+}
+
+fn write_recipe(path: &std::path::Path, recipe: &RecipeData) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(recipe)
+        .map_err(|err| format!("Serialize recipe failed: {err}"))?;
+    fs::write(path, format!("{json}\n")).map_err(|err| format!("Save recipe failed: {err}"))
 }
 
 fn unique_recipe_path(dir: &std::path::Path, slug: &str) -> PathBuf {

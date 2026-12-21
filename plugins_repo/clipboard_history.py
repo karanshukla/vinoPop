@@ -1,4 +1,4 @@
-# vinopop-plugin-version: 8
+# vinopop-plugin-version: 9
 """Clipboard history + snippets picker.
 
 Two backing stores:
@@ -2105,19 +2105,31 @@ def _picker_payload(initial_tab: str = "recent") -> dict:
     return {"history": hist, "snippets": snips, "initial_tab": initial_tab}
 
 
-def _ask_placeholders_dialog(fields: list[str]) -> dict[str, str] | None:
-    """Prompt the user for `{ask:...}` snippet fields via `vinopop-gui ask-placeholders`."""
+def _ask_placeholders_dialog(fields: list[AskField]) -> dict[str, str] | None:
+    """Prompt the user for `{ask:...}` snippet fields via `vinopop-gui ask-placeholders`
+    (pinned by `tests/test_snippet_placeholders.py::test_the_ask_dialog_gets_labels_and_choices`)."""
     if not fields:
         return {}
     from ui.gui_bridge import run_dialog
 
-    res = run_dialog(["ask-placeholders"], {"fields": fields})
+    payload = [{"label": label, "options": options or []} for label, options in fields]
+    res = run_dialog(["ask-placeholders"], {"fields": payload})
     if not res or res.get("cancelled"):
         return None
     values = res.get("values")
     if not isinstance(values, dict):
         return None
     return {str(k): str(v) for k, v in values.items()}
+
+
+def _unmark_literal_if_placeholder_added(snippet: Entry, new_body: str) -> None:
+    """Make a pinned snippet live once the user types a placeholder into it.
+    One already in the pinned text is someone else's and stays inert (pinned by
+    `tests/test_clipboard_store.py::test_renaming_a_pinned_snippet_keeps_it_literal`,
+    `tests/test_clipboard_store.py::test_adding_a_placeholder_makes_a_pinned_snippet_live`)."""
+    added = set(_PLACEHOLDER_RE.findall(new_body)) - set(_PLACEHOLDER_RE.findall(snippet.text))
+    if added:
+        snippet.literal = False
 
 
 def _handle_picker_action(res: dict, target_window: str | None) -> str | None:
@@ -2169,15 +2181,9 @@ def _handle_picker_action(res: dict, target_window: str | None) -> str | None:
         trigger = str(res.get("trigger") or "").strip()
         category = str(res.get("category") or "").strip()
         if sid:
+            _change_snippet(str(sid), lambda s: _unmark_literal_if_placeholder_added(s, body))
             _rename_snippet(str(sid), name)
             _set_snippet_text(str(sid), body)
-            if _PLACEHOLDER_RE.search(body):
-                with _snippets_lock:
-                    for s in _snippets:
-                        if s.id == str(sid) and s.literal:
-                            s.literal = False
-                            _save_snippets()
-                            break
             _set_snippet_trigger(str(sid), trigger)
             _set_snippet_category(str(sid), category)
         else:

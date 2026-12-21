@@ -384,22 +384,18 @@ def _on_main_thread(fn, timeout_s: float, idle_add=None):
 
 def _capture_via_overlay(selector=None, idle_add=None) -> str | None:
     """Drive the overlay selector from a worker thread and return the cropped
-    PNG path (None if the user cancelled). Only the UI steps hop to the main
-    thread; the screen grab, a tool run that takes a good part of a second,
-    stays here so the main loop keeps responding (pinned by
-    `tests/test_screen_ocr.py::test_overlay_grabs_on_the_worker_and_shows_on_the_main_thread`,
-    `tests/test_screen_ocr.py::test_overlay_asks_the_pointer_off_the_main_thread_with_several_monitors`).
+    PNG path (None if the user cancelled). Only showing it hops to the main
+    thread; the pointer query and the screen grab block, so they stay here and
+    the main loop keeps responding (pinned by
+    `tests/test_screen_ocr.py::test_overlay_grabs_on_the_worker_and_shows_on_the_main_thread`).
     `selector` and `idle_add` are for the tests."""
     import threading
 
     if selector is None:
         from capture import ocr_selector as selector  # type: ignore[no-redef]
 
-    pointer = None
-    if _on_main_thread(selector.monitor_count, _UI_STEP_TIMEOUT_S, idle_add) > 1:
-        pointer = selector.pointer_hint()
-    monitor = _on_main_thread(lambda: selector.pick_monitor(pointer), _UI_STEP_TIMEOUT_S, idle_add)
-    shot = selector.grab(monitor)
+    pointer = selector.pointer_hint()
+    shot = selector.grab()
     if not shot:
         raise RuntimeError("could not grab the screen for the overlay")
     done = threading.Event()
@@ -410,7 +406,7 @@ def _capture_via_overlay(selector=None, idle_add=None) -> str | None:
         done.set()
 
     try:
-        _on_main_thread(lambda: selector.show(shot, _cb, monitor), _UI_STEP_TIMEOUT_S, idle_add)
+        _on_main_thread(lambda: selector.show(shot, _cb, pointer), _UI_STEP_TIMEOUT_S, idle_add)
     except Exception:
         _unlink(Path(shot))
         raise

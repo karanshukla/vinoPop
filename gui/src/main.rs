@@ -8,6 +8,7 @@ mod clipboard_win;
 mod dialogs;
 mod layer_popup;
 mod onboarding_win;
+mod outputs;
 mod plugins_win;
 mod popup_win;
 mod settings_win;
@@ -32,7 +33,7 @@ Usage:
   vinopop-gui pin-snippet
   vinopop-gui ask-placeholders
   vinopop-gui large-type [TEXT]
-  vinopop-gui ocr-select --image <PATH> [--output <PATH>]
+  vinopop-gui ocr-select --image <PATH> [--output <PATH>] [--pointer <X,Y> [--physical-pointer]]
   vinopop-gui --version
 ";
 
@@ -94,7 +95,10 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             };
             let out = flag_value(&args[1..], "--output").map(PathBuf::from);
-            dialogs::run_ocr_select(PathBuf::from(img), out)
+            let logical = !args.iter().any(|a| a == "--physical-pointer");
+            let pointer = flag_value(&args[1..], "--pointer")
+                .and_then(|coords| outputs::Pointer::parse(&coords, logical));
+            dialogs::run_ocr_select(PathBuf::from(img), out, pointer)
         }
         other => {
             eprintln!("vinopop-gui: unknown subcommand '{other}'\n\n{USAGE}");
@@ -500,15 +504,94 @@ mod tests {
         use crate::dialogs::AskPlaceholdersApp;
         use vino_ui::eframe::egui;
 
-        let mut app = AskPlaceholdersApp::new(vec!["Name".into(), "Email".into()], "dark");
+        let fields = serde_json::from_str(
+            r#"[{"label":"Name"},{"label":"Status","options":["Open","Closed"]}]"#,
+        )
+        .unwrap();
+        let app = std::rc::Rc::new(std::cell::RefCell::new(AskPlaceholdersApp::new(
+            fields, "dark",
+        )));
+        let shown = std::rc::Rc::clone(&app);
         let mut harness = Harness::builder()
             .with_size(egui::vec2(460.0, 240.0))
             .build_ui(move |ui| {
                 theme::install(ui.ctx());
-                app.show(ui);
+                shown.borrow_mut().show(ui);
             });
         harness.run();
         harness.key_press(egui::Key::Enter);
         harness.run();
+        assert_eq!(app.borrow().submitted, Some(true));
+        assert_eq!(app.borrow().values()["Status"], "Open");
+    }
+
+    #[test]
+    fn a_long_command_keeps_the_run_button_in_view() {
+        use vino_ui::egui_kittest::kittest::Queryable;
+
+        let mut app = ConfirmRunApp::new("echo line\n".repeat(60), "dark");
+        let mut harness = Harness::builder()
+            .with_size([560.0, 260.0])
+            .build_ui(move |ui| {
+                theme::install(ui.ctx());
+                app.show(ui);
+            });
+        harness.run_steps(3);
+        let run = harness.get_by_label("Run").rect();
+        assert!(run.max.y <= 260.0, "Run button at {run:?}");
+    }
+
+    #[test]
+    fn enter_in_the_clipboard_filter_pastes_the_top_match() {
+        use crate::clipboard_win::ClipboardAction;
+        use vino_ui::eframe::egui;
+        use vino_ui::egui_kittest::kittest::Queryable;
+
+        let item = |id: &str, text: &str| HistoryItem {
+            id: id.into(),
+            kind: "text".into(),
+            text: text.into(),
+            preview: text.into(),
+            timestamp: String::new(),
+        };
+        let payload = ClipboardPayload {
+            history: vec![item("a", "apple"), item("b", "banana")],
+            ..Default::default()
+        };
+        let win = std::rc::Rc::new(std::cell::RefCell::new(ClipboardWindow::new(
+            payload, "dark",
+        )));
+        let shown = std::rc::Rc::clone(&win);
+        let mut harness = Harness::builder()
+            .with_size([600.0, 540.0])
+            .build_ui(move |ui| {
+                theme::install(ui.ctx());
+                shown.borrow_mut().show(ui);
+            });
+        harness.run_steps(2);
+        harness.get_by_label("Filter clipboard").focus();
+        harness.run_steps(2);
+        harness.get_by_label("Filter clipboard").type_text("ban");
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(2);
+        assert!(matches!(
+            &win.borrow().result,
+            Some(ClipboardAction::PasteHistory { id }) if id == "b"
+        ));
+    }
+
+    #[test]
+    fn editing_a_recipe_keeps_the_keys_the_wizard_does_not_show() {
+        use crate::plugins_win::RecipeData;
+
+        let raw = r#"{"name":"x","enabled":false,"note":"mine",
+            "action":{"type":"notify","template":"{text}","timeout_ms":5}}"#;
+        let recipe: RecipeData = serde_json::from_str(raw).unwrap();
+        assert_eq!(recipe.priority, 200);
+        let saved = serde_json::to_value(&recipe).unwrap();
+        assert_eq!(saved["enabled"], false);
+        assert_eq!(saved["note"], "mine");
+        assert_eq!(saved["action"]["timeout_ms"], 5);
     }
 }

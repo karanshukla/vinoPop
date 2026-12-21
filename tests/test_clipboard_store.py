@@ -563,6 +563,31 @@ def test_pin_as_snippet_saves_the_selection_as_literal(store, monkeypatch):
     assert (s.text, s.literal) == (_LIVE, True)
 
 
+def _save_from_picker(store, snippet_id, name, body):
+    """Run the picker's save on a thread: it once deadlocked on _snippets_lock."""
+    import threading
+
+    action = {"action": "save_snippet", "id": snippet_id, "name": name, "body": body}
+    saver = threading.Thread(target=store._handle_picker_action, args=(action, None), daemon=True)
+    saver.start()
+    saver.join(5)
+    assert not saver.is_alive(), "saving the snippet hung"
+
+
+def test_renaming_a_pinned_snippet_keeps_it_literal(store):
+    store._create_snippet("code", _LIVE, literal=True)
+    [s] = store._snippets
+    _save_from_picker(store, s.id, "renamed", _LIVE)
+    assert (s.name, s.text, s.literal) == ("renamed", _LIVE, True)
+
+
+def test_adding_a_placeholder_makes_a_pinned_snippet_live(store):
+    store._create_snippet("note", "hello", literal=True)
+    [s] = store._snippets
+    _save_from_picker(store, s.id, "note", "hello {date}")
+    assert (s.text, s.literal) == ("hello {date}", False)
+
+
 def test_a_literal_snippet_survives_a_save_and_reload(store):
     store._create_snippet("code", _LIVE, literal=True)
     store._create_snippet("mine", "{date}")

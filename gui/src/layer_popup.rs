@@ -271,6 +271,25 @@ struct Bar {
     layer: LayerSurface,
     scale: i32,
     configured: bool,
+    /// Where the bar was asked to be, from its output's corner.
+    wanted: (i32, i32),
+    output_size: Option<(i32, i32)>,
+}
+
+/// The bar's (left, top), moved in from the output's right and bottom edges.
+fn keep_on_output(
+    wanted: (i32, i32),
+    size: (u32, u32),
+    output_size: Option<(i32, i32)>,
+) -> (i32, i32) {
+    let (left, top) = (wanted.0.max(0), wanted.1.max(0));
+    match output_size {
+        Some((w, h)) => (
+            left.min((w - size.0 as i32).max(0)),
+            top.min((h - size.1 as i32).max(0)),
+        ),
+        None => (left, top),
+    }
 }
 
 struct State {
@@ -377,12 +396,8 @@ impl State {
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         // -1: placed from the output's edge, not pushed aside by panels.
         layer.set_exclusive_zone(-1);
-        let mut left = (pos[0] as i32 - origin.0).max(0);
-        let mut top = (pos[1] as i32 - origin.1).max(0);
-        if let Some((out_w, out_h)) = logical_size {
-            left = left.min((out_w - self.size.0 as i32).max(0));
-            top = top.min((out_h - self.size.1 as i32).max(0));
-        }
+        let wanted = (pos[0] as i32 - origin.0, pos[1] as i32 - origin.1);
+        let (left, top) = keep_on_output(wanted, self.size, logical_size);
         layer.set_margin(top, 0, 0, left);
         layer.set_size(self.size.0, self.size.1);
         layer.set_keyboard_interactivity(if via_hotkey {
@@ -396,6 +411,8 @@ impl State {
             layer,
             scale,
             configured: false,
+            wanted,
+            output_size: logical_size,
         });
     }
 
@@ -417,6 +434,8 @@ impl State {
         }
         self.size = new;
         if let Some(bar) = &self.bar {
+            let (left, top) = keep_on_output(bar.wanted, new, bar.output_size);
+            bar.layer.set_margin(top, 0, 0, left);
             bar.layer.set_size(new.0, new.1);
             bar.layer.commit();
         }
@@ -819,4 +838,18 @@ impl ProvidesRegistryState for State {
         &mut self.registry
     }
     registry_handlers![OutputState, SeatState];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_on_output;
+
+    #[test]
+    fn a_bar_that_grew_moves_in_from_the_edge() {
+        let output = Some((1920, 1080));
+        assert_eq!(keep_on_output((1400, 500), (450, 52), output), (1400, 500));
+        assert_eq!(keep_on_output((1400, 500), (978, 52), output), (942, 500));
+        assert_eq!(keep_on_output((-5, 1070), (450, 52), output), (0, 1028));
+        assert_eq!(keep_on_output((10, 10), (2500, 52), output), (0, 10));
+    }
 }

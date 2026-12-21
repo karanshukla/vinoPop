@@ -265,3 +265,20 @@ def test_reload_if_changed_picks_up_external_gui_writes(tmp_path):
     assert s.reload_if_changed() is True
     assert s.get("icon_style") == "glyph"
     assert s.reload_if_changed() is False
+
+
+def test_reload_never_exposes_an_empty_store(tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    s = Settings(path)
+    s.set("theme", "light")
+    s.save()
+    during_read = []
+    real_load = json.load
+
+    def load(f):
+        during_read.append(s.get("theme"))
+        return real_load(f)
+
+    monkeypatch.setattr(settings.json, "load", load)
+    s.reload()
+    assert during_read == ["light"]

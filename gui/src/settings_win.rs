@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use vino_ui::a11y;
 use vino_ui::eframe::{self, egui};
@@ -16,8 +17,8 @@ use vino_ui::widgets::{self, Button, ChipKind, Column, Row, Tone};
 use vino_ui::{App as VinoApp, logo, theme, update, window};
 
 use crate::state::{
-    self, APP_ID, SettingsStore, autostart_file_path, data_dir, dir_size_bytes, format_bytes,
-    log_file_path, open_with_xdg, trigger_daemon, vinopop_bin,
+    self, APP_ID, SettingsStore, autostart_exec, autostart_file_path, data_dir, dir_size_bytes,
+    format_bytes, launcher_argv, log_file_path, open_with_xdg, trigger_daemon,
 };
 use crate::window_chrome::{ChromeState, combo_list, install_theme, standard_options};
 
@@ -127,7 +128,12 @@ pub struct SettingsWindow {
     doctor_output: Arc<Mutex<Option<String>>>,
     doctor_loading: Arc<Mutex<bool>>,
     status_toast: Option<(Tone, String)>,
+    /// When to tell the daemon about saved changes: each signal starts a
+    /// process, and a dragged slider saves on every frame.
+    notify_at: Option<Instant>,
 }
+
+const NOTIFY_DELAY: Duration = Duration::from_millis(250);
 
 fn make_updater() -> update::Updater {
     let updater = update::Updater::new(VinoApp::Pop, state::app_version());
@@ -165,17 +171,29 @@ impl SettingsWindow {
             doctor_output: Arc::new(Mutex::new(None)),
             doctor_loading: Arc::new(Mutex::new(false)),
             status_toast: None,
+            notify_at: None,
         }
     }
 
     fn save_and_notify(&mut self) {
         match self.store.save() {
-            Ok(()) => {
-                trigger_daemon("reload-settings");
-            }
+            Ok(()) => self.notify_at = Some(Instant::now() + NOTIFY_DELAY),
             Err(err) => {
                 self.status_toast = Some((Tone::Error, format!("Could not save settings: {err}")));
             }
+        }
+    }
+
+    fn notify_daemon_when_due(&mut self, ctx: &egui::Context) {
+        let Some(at) = self.notify_at else {
+            return;
+        };
+        let wait = at.saturating_duration_since(Instant::now());
+        if wait.is_zero() {
+            self.notify_at = None;
+            trigger_daemon("reload-settings");
+        } else {
+            ctx.request_repaint_after(wait);
         }
     }
 
@@ -205,9 +223,13 @@ impl SettingsWindow {
         }
         let out = Arc::clone(&self.doctor_output);
         let loading = Arc::clone(&self.doctor_loading);
-        let bin = vinopop_bin();
+        let argv = launcher_argv();
         std::thread::spawn(move || {
-            let text = match Command::new(bin).args(["--doctor", "--json"]).output() {
+            let doctor = Command::new(&argv[0])
+                .args(&argv[1..])
+                .args(["--doctor", "--json"])
+                .output();
+            let text = match doctor {
                 Ok(res) => {
                     let stdout = String::from_utf8_lossy(&res.stdout).trim().to_owned();
                     let stderr = String::from_utf8_lossy(&res.stderr).trim().to_owned();
@@ -236,42 +258,21 @@ impl SettingsWindow {
             return;
         };
         let captured = ctx.input(|i| {
-            for ev in &i.events {
-                if let egui::Event::Key {
+            let super_held = i.key_down(egui::Key::SuperLeft) || i.key_down(egui::Key::SuperRight);
+            i.events.iter().find_map(|ev| match ev {
+                egui::Event::Key {
+                    key: egui::Key::Escape,
+                    pressed: true,
+                    ..
+                } => Some(None),
+                egui::Event::Key {
                     key,
                     pressed: true,
                     modifiers,
                     ..
-                } = ev
-                {
-                    if *key == egui::Key::Escape {
-                        return Some(None);
-                    }
-                    let mut parts: Vec<String> = Vec::new();
-                    if modifiers.ctrl {
-                        parts.push("ctrl".to_owned());
-                    }
-                    if modifiers.alt {
-                        parts.push("alt".to_owned());
-                    }
-                    if modifiers.shift {
-                        parts.push("shift".to_owned());
-                    }
-                    if modifiers.command && !modifiers.ctrl {
-                        parts.push("super".to_owned());
-                    }
-                    let key_name = egui_key_to_hotkey_name(*key);
-                    let is_fn_key = key_name.starts_with('f')
-                        && key_name.len() > 1
-                        && key_name[1..].chars().all(|c| c.is_ascii_digit());
-                    if parts.is_empty() && !is_fn_key {
-                        continue;
-                    }
-                    parts.push(key_name);
-                    return Some(Some(parts.join("+")));
-                }
-            }
-            None
+                } => recorded_hotkey(*key, *modifiers, super_held).map(Some),
+                _ => None,
+            })
         });
 
         if let Some(result) = captured {
@@ -422,6 +423,7 @@ impl SettingsWindow {
             });
 
         self.show_text_modal(&ctx);
+        self.notify_daemon_when_due(&ctx);
         if let Some((tone, ref msg)) = self.status_toast
             && widgets::toast(&ctx, tone, msg)
         {
@@ -652,12 +654,7 @@ impl SettingsWindow {
             if let Some(parent) = path.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let raw_exec = vinopop_bin();
-            let exec = if raw_exec.contains(' ') {
-                format!("\"{}\"", raw_exec.replace('"', "\\\""))
-            } else {
-                raw_exec
-            };
+            let exec = autostart_exec();
             let desktop = format!(
                 "[Desktop Entry]\nType=Application\nName=vinoPop\nExec={exec}\nIcon={APP_ID}\nTerminal=false\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n"
             );
@@ -1323,6 +1320,14 @@ impl SettingsWindow {
     }
 }
 
+impl Drop for SettingsWindow {
+    fn drop(&mut self) {
+        if self.notify_at.take().is_some() {
+            trigger_daemon("reload-settings");
+        }
+    }
+}
+
 impl eframe::App for SettingsWindow {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         vino_ui::input::faster_touchpad(raw_input);
@@ -1355,6 +1360,44 @@ pub fn run(page: Option<&str>) -> ExitCode {
     }
 }
 
+/// The hotkey a key press records, or None while it isn't one yet: a modifier
+/// on its own, or a key that would be grabbed from normal typing. egui's
+/// `Modifiers` has no Super, so the caller says whether it's held.
+fn recorded_hotkey(key: egui::Key, modifiers: egui::Modifiers, super_held: bool) -> Option<String> {
+    use egui::Key;
+    if matches!(
+        key,
+        Key::ShiftLeft
+            | Key::ShiftRight
+            | Key::ControlLeft
+            | Key::ControlRight
+            | Key::AltLeft
+            | Key::AltRight
+            | Key::SuperLeft
+            | Key::SuperRight
+    ) {
+        return None;
+    }
+    let name = egui_key_to_hotkey_name(key);
+    let is_fn_key = name
+        .strip_prefix('f')
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    if !(modifiers.ctrl || modifiers.alt || super_held || is_fn_key) {
+        return None;
+    }
+    let mut parts: Vec<&str> = [
+        (super_held, "super"),
+        (modifiers.ctrl, "ctrl"),
+        (modifiers.alt, "alt"),
+        (modifiers.shift, "shift"),
+    ]
+    .into_iter()
+    .filter_map(|(held, part)| held.then_some(part))
+    .collect();
+    parts.push(&name);
+    Some(parts.join("+"))
+}
+
 fn egui_key_to_hotkey_name(key: egui::Key) -> String {
     match key {
         egui::Key::Num0 => "0".to_owned(),
@@ -1383,5 +1426,36 @@ fn egui_key_to_hotkey_name(key: egui::Key) -> String {
         egui::Key::Questionmark => "question".to_owned(),
         egui::Key::Exclamationmark => "exclam".to_owned(),
         _ => format!("{key:?}").to_ascii_lowercase(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recorded_hotkey;
+    use vino_ui::eframe::egui::{Key, Modifiers};
+
+    #[test]
+    fn recording_waits_for_a_real_key_and_keeps_super() {
+        let shift = Modifiers::SHIFT;
+        let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
+        assert_eq!(recorded_hotkey(Key::ShiftLeft, ctrl_shift, false), None);
+        assert_eq!(recorded_hotkey(Key::SuperLeft, shift, true), None);
+        assert_eq!(
+            recorded_hotkey(Key::Y, shift, true).as_deref(),
+            Some("super+shift+y")
+        );
+        assert_eq!(
+            recorded_hotkey(Key::O, ctrl_shift, false).as_deref(),
+            Some("ctrl+shift+o")
+        );
+        assert_eq!(
+            recorded_hotkey(Key::F9, Modifiers::NONE, false).as_deref(),
+            Some("f9")
+        );
+    }
+
+    #[test]
+    fn shift_and_a_letter_is_typing_not_a_hotkey() {
+        assert_eq!(recorded_hotkey(Key::O, Modifiers::SHIFT, false), None);
     }
 }

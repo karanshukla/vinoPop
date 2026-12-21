@@ -300,6 +300,7 @@ impl AiBubbleApp {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if can_replace
                                 && has_body
+                                && !busy_now
                                 && ui.add(Button::primary("Replace")).clicked()
                             {
                                 do_replace = true;

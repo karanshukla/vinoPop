@@ -137,3 +137,13 @@ def test_ai_bubble_worker_exception_reports_error(monkeypatch) -> None:
     ai_bubble.show("Translate to", _boom)
     assert done_event.wait(timeout=2.0)
     assert any(m.get("cmd") == "done" and "boom" in str(m.get("error") or "") for m in sent)
+
+
+def test_a_dead_popup_process_counts_as_hidden(monkeypatch) -> None:
+    import threading
+
+    monkeypatch.setattr(gui_bridge, "find_gui_binary", lambda: "true")
+    hidden = threading.Event()
+    client = gui_bridge.PersistentPopupClient(lambda *_a: None, on_hidden=hidden.set)
+    client.send({"cmd": "show"})
+    assert hidden.wait(5)

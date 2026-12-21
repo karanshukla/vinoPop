@@ -212,6 +212,10 @@ class PersistentPopupClient:
                 self._on_open_plugin_order()
             elif ev == "hidden" and self._on_hidden is not None:
                 self._on_hidden()
+        # A frontend that died can't say its bar is gone (pinned by
+        # `tests/test_settings_gui.py::test_a_dead_popup_process_counts_as_hidden`)
+        if self._proc in (proc, None) and self._on_hidden is not None:
+            self._on_hidden()
         reap(proc)
 
     def send(self, command: dict[str, Any]) -> bool:
