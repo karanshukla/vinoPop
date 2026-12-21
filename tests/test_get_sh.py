@@ -119,6 +119,38 @@ def test_installs_the_prebuilt_frontend_instead_of_building_it(tmp_path, env):
     assert "building VinoUI frontend" not in result.stdout
 
 
+def _get_without_frontend(tmp_path: Path, rel: Path, env: dict) -> subprocess.CompletedProcess:
+    """Run get.sh as 1.8.4's was: it never looks for the frontend."""
+    script = (REPO / "get.sh").read_text()
+    old = script.replace('fetch "$gui"\n', 'gui=""\n')
+    assert old != script
+    (tmp_path / "old-get.sh").write_text(old)
+    return subprocess.run(
+        ["bash", str(tmp_path / "old-get.sh"), "v9.9.0"],
+        env={**env, "VINOPOP_RELEASE_BASE": f"file://{rel}"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_an_upgrader_that_skips_the_frontend_still_gets_it(tmp_path, env):
+    result = _get_without_frontend(tmp_path, _release(tmp_path, "v9.9.0"), env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (Path(env["HOME"]) / ".local/bin/vinopop-gui").read_bytes() == PREBUILT_GUI
+    assert "building VinoUI frontend" not in result.stdout
+
+
+def test_a_tampered_frontend_is_not_installed_by_install_sh_either(tmp_path, env):
+    rel = _release(tmp_path, "v9.9.0")
+    with open(rel / GUI_ASSET, "ab") as f:
+        f.write(b"x")
+    result = _get_without_frontend(tmp_path, rel, env)
+    assert "could not download vinopop-gui" in result.stdout
+    # The stub cargo builds one instead; the tampered download is dropped.
+    assert b"prebuilt" not in (Path(env["HOME"]) / ".local/bin/vinopop-gui").read_bytes()
+
+
 def test_a_tampered_frontend_changes_nothing(tmp_path, env):
     rel = _release(tmp_path, "v9.9.0")
     with open(rel / GUI_ASSET, "ab") as f:
