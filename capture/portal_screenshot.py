@@ -6,7 +6,7 @@ none of them, but every desktop's portal backend implements
 org.freedesktop.portal.Screenshot (GNOME, KDE, wlr, COSMIC).
 
 Blocking, and only GLib/Gio: call it from a worker thread (screen_ocr's
-capture thread), never the GTK one. The portal answers through a Response
+capture thread), never the main one. The portal answers through a Response
 signal on a request object, so the call runs a private main loop on this
 thread's own context until the answer arrives.
 """

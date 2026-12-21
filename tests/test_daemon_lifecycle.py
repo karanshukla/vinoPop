@@ -1,5 +1,5 @@
 """Daemon / hotkey / watcher lifecycle (#28): one OCR capture at a time,
-no hotkey rebind churn, clean SIGTERM/SIGHUP, GTK only on the GTK thread,
+no hotkey rebind churn, clean SIGTERM/SIGHUP, UI only on the main thread,
 read-only detection through the backend, no leaked X connections."""
 
 import signal
@@ -107,7 +107,7 @@ def test_popup_hotkey_runs_off_main_and_drops_presses_while_busy(main_mod):
     assert not main_mod._popup_prep.locked()
 
 
-def test_prepare_popup_shows_on_the_gtk_thread_with_one_window_lookup(main_mod, monkeypatch):
+def test_prepare_popup_shows_on_the_main_thread_with_one_window_lookup(main_mod, monkeypatch):
     lookups = []
     backend = types.SimpleNamespace(
         name="wayland_kde",
@@ -130,7 +130,7 @@ def test_prepare_popup_shows_on_the_gtk_thread_with_one_window_lookup(main_mod, 
         _note_use=lambda: None,
     )
     main_mod.App._prepare_popup(app, "hello", 1, 2)
-    assert shown == [], "nothing GTK until the idle callback runs"
+    assert shown == [], "nothing UI until the idle callback runs"
     assert len(idle) == 1
     idle[0][0](*idle[0][1])
     assert shown[0]["editable"] is False, "okular is read-only"

@@ -97,12 +97,12 @@ def test_ocr_text_is_staged_with_the_backends_clipboard_tool(monkeypatch, backen
     assert runs == [tool, tool]  # CLIPBOARD and PRIMARY
 
 
-# ---- the overlay: GTK steps on the main loop, the grab on the worker (#74) --
+# ---- the overlay: UI steps on the main loop, the grab on the worker (#74) --
 
 
 class _FakeSelector:
     """Records which thread each step ran on. `idle_add` below runs main-loop
-    callbacks on a thread of its own, standing in for the GTK thread."""
+    callbacks on a thread of its own, standing in for the main thread."""
 
     def __init__(self, tmp_path, monitors=1, grab_ok=True, show_error=None, cancel=False):
         self.tmp_path = tmp_path
@@ -112,7 +112,7 @@ class _FakeSelector:
         self.cancel = cancel
         self.threads: dict[str, str] = {}
         self.calls: list = []
-        self.gtk = threading.current_thread().name  # replaced by the fixture
+        self.main = threading.current_thread().name  # replaced by the fixture
 
     def _mark(self, step):
         self.threads[step] = threading.current_thread().name
@@ -149,8 +149,8 @@ class _FakeSelector:
 
 
 @pytest.fixture
-def gtk_thread():
-    """An idle_add that runs callbacks on one long-lived 'gtk' thread."""
+def main_thread():
+    """An idle_add that runs callbacks on one long-lived 'main' thread."""
     import queue
 
     q: queue.Queue = queue.Queue()
@@ -162,50 +162,52 @@ def gtk_thread():
                 return
             fn()
 
-    t = threading.Thread(target=loop, name="gtk", daemon=True)
+    t = threading.Thread(target=loop, name="main", daemon=True)
     t.start()
     yield q.put
     q.put(None)
 
 
-def test_overlay_grabs_on_the_worker_and_shows_on_the_gtk_thread(tmp_path, gtk_thread):
+def test_overlay_grabs_on_the_worker_and_shows_on_the_main_thread(tmp_path, main_thread):
     sel = _FakeSelector(tmp_path)
-    assert screen_ocr._capture_via_overlay(sel, gtk_thread) == "/crop.png"
-    assert sel.threads["monitor_count"] == "gtk"
-    assert sel.threads["pick_monitor"] == "gtk"
-    assert sel.threads["show"] == "gtk"
+    assert screen_ocr._capture_via_overlay(sel, main_thread) == "/crop.png"
+    assert sel.threads["monitor_count"] == "main"
+    assert sel.threads["pick_monitor"] == "main"
+    assert sel.threads["show"] == "main"
     assert sel.threads["grab"] == threading.current_thread().name
     # One monitor: no pointer round-trip, whole desktop
     assert "pointer_hint" not in sel.threads
     assert sel.calls == [("pick", None), ("grab", None), ("show", str(tmp_path / "shot.png"), None)]
 
 
-def test_overlay_asks_the_pointer_off_the_gtk_thread_with_several_monitors(tmp_path, gtk_thread):
+def test_overlay_asks_the_pointer_off_the_main_thread_with_several_monitors(tmp_path, main_thread):
     sel = _FakeSelector(tmp_path, monitors=2)
-    assert screen_ocr._capture_via_overlay(sel, gtk_thread) == "/crop.png"
+    assert screen_ocr._capture_via_overlay(sel, main_thread) == "/crop.png"
     assert sel.threads["pointer_hint"] == threading.current_thread().name
     assert sel.calls[0] == ("pick", (10, 20, False)) and sel.calls[1] == ("grab", "MON")
 
 
-def test_overlay_cancel_is_none(tmp_path, gtk_thread):
-    assert screen_ocr._capture_via_overlay(_FakeSelector(tmp_path, cancel=True), gtk_thread) is None
+def test_overlay_cancel_is_none(tmp_path, main_thread):
+    assert (
+        screen_ocr._capture_via_overlay(_FakeSelector(tmp_path, cancel=True), main_thread) is None
+    )
 
 
-def test_overlay_failed_grab_raises_so_the_desktop_tool_takes_over(tmp_path, gtk_thread):
+def test_overlay_failed_grab_raises_so_the_desktop_tool_takes_over(tmp_path, main_thread):
     with pytest.raises(RuntimeError, match="grab"):
-        screen_ocr._capture_via_overlay(_FakeSelector(tmp_path, grab_ok=False), gtk_thread)
+        screen_ocr._capture_via_overlay(_FakeSelector(tmp_path, grab_ok=False), main_thread)
 
 
-def test_overlay_show_error_surfaces_and_deletes_the_shot(tmp_path, gtk_thread):
+def test_overlay_show_error_surfaces_and_deletes_the_shot(tmp_path, main_thread):
     sel = _FakeSelector(tmp_path, show_error=ValueError("no pixbuf"))
     with pytest.raises(ValueError, match="no pixbuf"):
-        screen_ocr._capture_via_overlay(sel, gtk_thread)
+        screen_ocr._capture_via_overlay(sel, main_thread)
     assert not (tmp_path / "shot.png").exists()
 
 
-def test_a_frozen_gtk_loop_is_a_timeout_not_a_hang():
+def test_a_frozen_main_loop_is_a_timeout_not_a_hang():
     with pytest.raises(TimeoutError):
-        screen_ocr._on_gtk_thread(lambda: 1, 0.05, idle_add=lambda fn: None)
+        screen_ocr._on_main_thread(lambda: 1, 0.05, idle_add=lambda fn: None)
 
 
 # ---- which capture tools count (GNOME has only the portal) ------------------
@@ -256,7 +258,7 @@ def test_overlay_gui_failure_falls_back_to_region_tool(monkeypatch, tmp_path):
         "run_dialog",
         lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("vinopop-gui ocr-select failed")),
     )
-    monkeypatch.setattr(screen_ocr, "_on_gtk_thread", lambda fn, *_a, **_kw: fn())
+    monkeypatch.setattr(screen_ocr, "_on_main_thread", lambda fn, *_a, **_kw: fn())
 
     fallback_called = []
 

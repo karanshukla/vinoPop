@@ -1,4 +1,4 @@
-"""The Run-in-terminal wrapper string, run through a real bash (no terminal or GTK)."""
+"""The Run-in-terminal wrapper string, run through a real bash (no terminal needed)."""
 
 import shutil
 import subprocess

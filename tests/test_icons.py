@@ -260,7 +260,7 @@ def test_shipped_by_both_matches_installed_themes(theme):
     names = _theme_icon_names(theme)
     if names is None:
         pytest.skip(f"{theme} icon theme not installed")
-    # GTK falls back from foo-symbolic to foo, so either name draws
+    # icon themes fall back from foo-symbolic to foo, so either name draws
     missing = sorted(
         n for n in SHIPPED_BY_BOTH if n not in names and n.removesuffix("-symbolic") not in names
     )

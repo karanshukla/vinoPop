@@ -1,4 +1,4 @@
-"""tray.py must never stall the GTK main loop, whatever the Qt child does."""
+"""tray.py must never stall the main loop, whatever the Qt child does."""
 
 import time
 

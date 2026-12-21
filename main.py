@@ -346,7 +346,7 @@ class App:
         """Worker thread: filters and probes, then shows on the GTK thread,
         with one active-window lookup for the blocklist and the read-only
         check (pinned by
-        `tests/test_daemon_lifecycle.py::test_prepare_popup_shows_on_the_gtk_thread_with_one_window_lookup`).
+        `tests/test_daemon_lifecycle.py::test_prepare_popup_shows_on_the_main_thread_with_one_window_lookup`).
         The minimum length is the watcher's filter, not this one's (pinned by
         `tests/test_min_selection.py::test_the_hotkey_shows_a_selection_shorter_than_the_minimum`)."""
         if not text:

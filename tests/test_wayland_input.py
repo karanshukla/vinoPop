@@ -1,5 +1,5 @@
 """Wayland input (#27): which /dev/input devices we read, how key injection
-falls back, layout-aware keycodes, and KGlobalAccel hygiene. No GTK needed."""
+falls back, layout-aware keycodes, and KGlobalAccel hygiene. No display needed."""
 
 import os
 import struct

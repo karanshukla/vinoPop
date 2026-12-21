@@ -56,10 +56,10 @@ def test_a_failed_check_shows_its_fix_and_a_passed_one_does_not():
 
 def test_the_doctor_report_aligns_labels_and_indents_fixes():
     checks = [
-        {"status": "ok", "label": "GTK", "detail": "4.14"},
+        {"status": "ok", "label": "Python", "detail": "3.12"},
         {"status": "warn", "label": "ydotool", "detail": "missing", "fix": "dnf install ydotool"},
     ]
     assert text.doctor_report(checks) == (
-        "[  ok] GTK      4.14\n[warn] ydotool  missing\n       fix: dnf install ydotool"
+        "[  ok] Python   3.12\n[warn] ydotool  missing\n       fix: dnf install ydotool"
     )
     assert text.doctor_report([]) == ""

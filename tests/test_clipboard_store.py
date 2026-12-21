@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("gi")  # clipboard_history is a GTK plugin
+pytest.importorskip("gi")  # needs PyGObject (GLib/Gio)
 
 
 @pytest.fixture
 def ch(monkeypatch):
     try:
         import clipboard_history
-    except (ImportError, ValueError) as exc:  # no GTK 4 typelibs on this machine
-        pytest.skip(f"GTK 4 unavailable: {exc}")
+    except (ImportError, ValueError) as exc:  # missing optional dependency on this machine
+        pytest.skip(f"optional dependency unavailable: {exc}")
     return clipboard_history
 
 
