@@ -104,9 +104,8 @@ class _FakeSelector:
     """Records which thread each step ran on. `idle_add` below runs main-loop
     callbacks on a thread of its own, standing in for the main thread."""
 
-    def __init__(self, tmp_path, monitors=1, grab_ok=True, show_error=None, cancel=False):
+    def __init__(self, tmp_path, grab_ok=True, show_error=None, cancel=False):
         self.tmp_path = tmp_path
-        self.monitors = monitors
         self.grab_ok = grab_ok
         self.show_error = show_error
         self.cancel = cancel
@@ -117,31 +116,21 @@ class _FakeSelector:
     def _mark(self, step):
         self.threads[step] = threading.current_thread().name
 
-    def monitor_count(self):
-        self._mark("monitor_count")
-        return self.monitors
-
     def pointer_hint(self):
         self._mark("pointer_hint")
         return (10, 20, False)
 
-    def pick_monitor(self, pointer):
-        self._mark("pick_monitor")
-        self.calls.append(("pick", pointer))
-        return "MON" if pointer else None
-
-    def grab(self, monitor):
+    def grab(self):
         self._mark("grab")
-        self.calls.append(("grab", monitor))
         if not self.grab_ok:
             return None
         shot = self.tmp_path / "shot.png"
         shot.write_bytes(b"png")
         return str(shot)
 
-    def show(self, shot, callback, monitor):
+    def show(self, shot, callback, pointer):
         self._mark("show")
-        self.calls.append(("show", shot, monitor))
+        self.calls.append(("show", shot, pointer))
         if self.show_error:
             raise self.show_error
         # The real overlay calls back from the drag-end handler, later.
@@ -171,20 +160,10 @@ def main_thread():
 def test_overlay_grabs_on_the_worker_and_shows_on_the_main_thread(tmp_path, main_thread):
     sel = _FakeSelector(tmp_path)
     assert screen_ocr._capture_via_overlay(sel, main_thread) == "/crop.png"
-    assert sel.threads["monitor_count"] == "main"
-    assert sel.threads["pick_monitor"] == "main"
     assert sel.threads["show"] == "main"
     assert sel.threads["grab"] == threading.current_thread().name
-    # One monitor: no pointer round-trip, whole desktop
-    assert "pointer_hint" not in sel.threads
-    assert sel.calls == [("pick", None), ("grab", None), ("show", str(tmp_path / "shot.png"), None)]
-
-
-def test_overlay_asks_the_pointer_off_the_main_thread_with_several_monitors(tmp_path, main_thread):
-    sel = _FakeSelector(tmp_path, monitors=2)
-    assert screen_ocr._capture_via_overlay(sel, main_thread) == "/crop.png"
     assert sel.threads["pointer_hint"] == threading.current_thread().name
-    assert sel.calls[0] == ("pick", (10, 20, False)) and sel.calls[1] == ("grab", "MON")
+    assert sel.calls == [("show", str(tmp_path / "shot.png"), (10, 20, False))]
 
 
 def test_overlay_cancel_is_none(tmp_path, main_thread):
@@ -252,7 +231,7 @@ def test_overlay_gui_failure_falls_back_to_region_tool(monkeypatch, tmp_path):
     shot = tmp_path / "shot.png"
     shot.write_bytes(b"png")
     monkeypatch.setattr(ocr_selector, "available", lambda: True)
-    monkeypatch.setattr(ocr_selector, "grab", lambda _monitor=None: str(shot))
+    monkeypatch.setattr(ocr_selector, "grab", lambda: str(shot))
     monkeypatch.setattr(
         ocr_selector,
         "run_dialog",

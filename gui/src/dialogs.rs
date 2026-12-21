@@ -14,6 +14,7 @@ use vino_ui::icons::Icon;
 use vino_ui::widgets::{self, Button, Row};
 use vino_ui::{theme, window};
 
+use crate::outputs::{self, Pointer};
 use crate::state::{APP_ID, SettingsStore};
 use crate::window_chrome::{
     ChromeState, combo_list, fullscreen_options, install_theme, ocr_overlay_options,
@@ -743,7 +744,28 @@ impl eframe::App for OcrSelectApp {
     }
 }
 
-pub fn run_ocr_select(image_path: PathBuf, output_path: Option<PathBuf>) -> ExitCode {
+/// Cut a whole-desktop screenshot down to the pointer's monitor. Returns that
+/// monitor's index too, for the overlay to open on.
+fn crop_to_pointer_monitor(
+    shot: image::DynamicImage,
+    pointer: Pointer,
+) -> (image::DynamicImage, Option<usize>) {
+    let monitors = outputs::wayland_monitors();
+    let target = outputs::monitor_under(&monitors, pointer).and_then(|monitor| {
+        let size = (shot.width(), shot.height());
+        outputs::crop_in_screenshot(&monitors, monitor, size).map(|area| (monitor.index, area))
+    });
+    match target {
+        Some((index, (x, y, w, h))) => (shot.crop_imm(x, y, w, h), Some(index)),
+        None => (shot, None),
+    }
+}
+
+pub fn run_ocr_select(
+    image_path: PathBuf,
+    output_path: Option<PathBuf>,
+    pointer: Option<Pointer>,
+) -> ExitCode {
     let decoded = match image::open(&image_path) {
         Ok(img) => img,
         Err(err) => {
@@ -754,7 +776,15 @@ pub fn run_ocr_select(image_path: PathBuf, output_path: Option<PathBuf>) -> Exit
             return ExitCode::FAILURE;
         }
     };
-    let options = ocr_overlay_options(APP_ID);
+    let on_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let (decoded, monitor) = match pointer {
+        Some(pointer) if on_wayland => crop_to_pointer_monitor(decoded, pointer),
+        _ => (decoded, None),
+    };
+    let mut options = ocr_overlay_options(APP_ID);
+    if let Some(index) = monitor {
+        options.viewport = options.viewport.with_monitor(index);
+    }
     match eframe::run_native(
         "vinoPop Screen OCR",
         options,

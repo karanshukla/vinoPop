@@ -8,6 +8,7 @@ mod clipboard_win;
 mod dialogs;
 mod layer_popup;
 mod onboarding_win;
+mod outputs;
 mod plugins_win;
 mod popup_win;
 mod settings_win;
@@ -32,7 +33,7 @@ Usage:
   vinopop-gui pin-snippet
   vinopop-gui ask-placeholders
   vinopop-gui large-type [TEXT]
-  vinopop-gui ocr-select --image <PATH> [--output <PATH>]
+  vinopop-gui ocr-select --image <PATH> [--output <PATH>] [--pointer <X,Y> [--physical-pointer]]
   vinopop-gui --version
 ";
 
@@ -94,7 +95,10 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             };
             let out = flag_value(&args[1..], "--output").map(PathBuf::from);
-            dialogs::run_ocr_select(PathBuf::from(img), out)
+            let logical = !args.iter().any(|a| a == "--physical-pointer");
+            let pointer = flag_value(&args[1..], "--pointer")
+                .and_then(|coords| outputs::Pointer::parse(&coords, logical));
+            dialogs::run_ocr_select(PathBuf::from(img), out, pointer)
         }
         other => {
             eprintln!("vinopop-gui: unknown subcommand '{other}'\n\n{USAGE}");

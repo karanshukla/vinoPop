@@ -38,10 +38,6 @@ def _grabber() -> str | None:
     return tools[0] if tools else None
 
 
-def monitor_count() -> int:
-    return 1
-
-
 def pointer_hint() -> tuple[int, int, bool] | None:
     try:
         from platform_backend import get_backend
@@ -54,36 +50,35 @@ def pointer_hint() -> tuple[int, int, bool] | None:
         return None
 
 
-def pick_monitor(_pointer: tuple[int, int, bool] | None):
-    return None
+def _capture_argv(tool: str, path: str) -> list[str]:
+    return {
+        "spectacle": ["spectacle", "-f", "-b", "-n", "-o", path],
+        "grim": ["grim", path],
+        "maim": ["maim", path],
+    }[tool]
 
 
-def _capture_argv(tool: str, path: str, monitor=None) -> list[str]:
-    if monitor is None:
-        return {
-            "spectacle": ["spectacle", "-f", "-b", "-n", "-o", path],
-            "grim": ["grim", path],
-            "maim": ["maim", path],
-        }[tool]
-    g = monitor.get_geometry()
-    if tool == "spectacle":
-        return ["spectacle", "-m", "-b", "-n", "-o", path]
-    if tool == "grim":
-        connector = monitor.get_connector() if hasattr(monitor, "get_connector") else None
-        if connector:
-            return ["grim", "-o", connector, path]
-        return ["grim", "-g", f"{g.x},{g.y} {g.width}x{g.height}", path]
-    s = max(1, int(monitor.get_scale_factor()))
-    return ["maim", "-g", f"{g.width * s}x{g.height * s}+{g.x * s}+{g.y * s}", path]
+def _overlay_args(
+    shot_path: str, crop_path: str, pointer: tuple[int, int, bool] | None
+) -> list[str]:
+    """`vinopop-gui ocr-select` arguments. With several monitors it cuts the
+    screenshot to the one under `pointer` and opens there."""
+    args = ["ocr-select", "--image", shot_path, "--output", crop_path]
+    if pointer is not None:
+        x, y, is_logical = pointer
+        args += ["--pointer", f"{x},{y}"]
+        if not is_logical:
+            args.append("--physical-pointer")
+    return args
 
 
-def _grab_with(tool: str, monitor=None) -> str | None:
+def _grab_with(tool: str) -> str | None:
     fd, path = tempfile.mkstemp(prefix="vinopop-ocr-shot-", suffix=".png")
     os.close(fd)
     make_private(Path(path))
     try:
         proc = subprocess.run(
-            _capture_argv(tool, path, monitor),
+            _capture_argv(tool, path),
             capture_output=True,
             timeout=10,
             check=False,
@@ -99,14 +94,15 @@ def _grab_with(tool: str, monitor=None) -> str | None:
     return None
 
 
-def grab(monitor=None) -> str | None:
+def grab() -> str | None:
+    """Screenshot the whole desktop to a private temp PNG. Blocks: call it from a worker."""
     for tool in _grabbers():
         if tool == "portal":
             from capture import portal_screenshot
 
             path = portal_screenshot.screenshot(interactive=False, timeout_s=15)
         else:
-            path = _grab_with(tool, monitor)
+            path = _grab_with(tool)
         if path:
             return path
     return None
@@ -125,9 +121,8 @@ def consume_last_error() -> Exception | None:
     return err
 
 
-def show(shot_path: str, callback, monitor=None) -> None:
+def show(shot_path: str, callback, pointer: tuple[int, int, bool] | None = None) -> None:
     """Launch `vinopop-gui ocr-select` on a background thread and invoke callback(crop_path|None)."""
-    del monitor
     global _last_error
     _last_error = None
 
@@ -139,7 +134,7 @@ def show(shot_path: str, callback, monitor=None) -> None:
         result_path: str | None = None
         try:
             res = run_dialog(
-                ["ocr-select", "--image", shot_path, "--output", crop_path],
+                _overlay_args(shot_path, crop_path, pointer),
                 raise_on_error=True,
             )
             if res and os.path.isfile(crop_path) and os.path.getsize(crop_path) > 0:
@@ -169,10 +164,11 @@ def show(shot_path: str, callback, monitor=None) -> None:
 
 
 def select_and_capture(callback) -> bool:
+    pointer = pointer_hint()
     shot = grab()
     if not shot:
         return False
-    show(shot, callback)
+    show(shot, callback, pointer)
     return True
 
 

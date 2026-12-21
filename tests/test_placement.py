@@ -280,26 +280,17 @@ def test_kwin_helper_bus_names_are_unique(mod):
     assert f'"{helper.IFACE}", "Report"' in js
 
 
-# ---- OCR overlay: grab only the pointer's monitor --------------------------
-def test_ocr_capture_argv_per_monitor():
-    pytest.importorskip("gi")
-    try:
-        from capture import ocr_selector
-    except (ImportError, ValueError) as exc:
-        pytest.skip(f"optional dependency unavailable: {exc}")
-    argv = ocr_selector._capture_argv
-    assert argv("spectacle", "/t.png") == ["spectacle", "-f", "-b", "-n", "-o", "/t.png"]
-    assert argv("spectacle", "/t.png", RIGHT)[:2] == ["spectacle", "-m"]
-    assert argv("grim", "/t.png", RIGHT) == ["grim", "-o", "DP-2", "/t.png"]
-    assert argv("grim", "/t.png", _Mon(1920, 0, 800, 600)) == [
-        "grim",
-        "-g",
-        "1920,0 800x600",
-        "/t.png",
+# ---- OCR overlay: opened on the pointer's monitor ---------------------------
+def test_ocr_overlay_is_told_where_the_pointer_is():
+    from capture import ocr_selector
+
+    base = ["ocr-select", "--image", "/s.png", "--output", "/c.png"]
+    assert ocr_selector._overlay_args("/s.png", "/c.png", None) == base
+    assert ocr_selector._overlay_args("/s.png", "/c.png", (-5, 20, True)) == [
+        *base,
+        "--pointer",
+        "-5,20",
     ]
-    assert argv("maim", "/t.png", _Mon(1920, 0, 1280, 720, scale=2)) == [
-        "maim",
-        "-g",
-        "2560x1440+3840+0",
-        "/t.png",
-    ]
+    assert ocr_selector._overlay_args("/s.png", "/c.png", (5, 20, False))[-1] == (
+        "--physical-pointer"
+    )
