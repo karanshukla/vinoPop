@@ -10,6 +10,35 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-21
+
+### 🚀 Features
+
+- Every window is rewritten in VinoUI, the look the other vino apps use: the popup, AI results, Settings, Plugin Manager, clipboard picker, first-run setup and Screen OCR. GTK4, libadwaita and gtk4-layer-shell are no longer needed ([#170](https://github.com/karanshukla/vinoPop/pull/170)).
+- x86_64 releases include the new interface prebuilt. Other architectures, and installs from a checkout, build it with Rust.
+- On Wayland desktops with layer-shell the popup is a layer-shell surface. Elsewhere it uses XWayland.
+- AI results open in a window you can move, minimise and close.
+
+### 🐛 Bug Fixes
+
+- Text to translate is passed to the model as delimited input, so instructions inside it are translated, not followed.
+- Upgrading from 1.8.x also fetches the new interface, which the older upgrader doesn't know about.
+
+### ⚙️ Dependencies
+
+- OpenVINO 2026.5.1 and vinoSpeak 1.3.1 for the offline AI ([#172](https://github.com/karanshukla/vinoPop/pull/172)).
+
+### ⚠️ Upgrading
+
+- Press Update for Clipboard history & snippets in the Plugin Manager to get its fixes.
+- Bundled plugins move off GTK by themselves. A plugin of your own that uses GTK has to bring it itself.
+
+### Known issues
+
+- On Xorg with several monitors, Screen OCR shows the whole desktop on one screen.
+- Under XWayland, the popup can run past the right or bottom screen edge.
+- Deleting a custom action doesn't ask first.
+
 ## [1.8.4] - 2026-12-12
 
 ### 🐛 Bug Fixes
@@ -353,7 +382,8 @@ Wayland is KDE only (other compositors run under XWayland).
 Versions before 1.0.0 are LinuxPop's; see its
 [releases](https://github.com/GaimsDevSoftware/linuxpop/releases).
 
-[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.8.4...HEAD
+[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/karanshukla/vinoPop/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/karanshukla/vinoPop/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/karanshukla/vinoPop/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/karanshukla/vinoPop/compare/v1.8.1...v1.8.2
