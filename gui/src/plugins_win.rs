@@ -525,14 +525,6 @@ impl PluginManagerWindow {
                     if !bar {
                         widgets::title(ui, self.tab.title());
                     }
-                    if let Some((tone, msg)) = self.toast.clone() {
-                        widgets::banner(ui, tone, &msg, |ui| {
-                            if ui.add(Button::secondary("Dismiss").small()).clicked() {
-                                self.toast = None;
-                            }
-                        });
-                        ui.add_space(8.0);
-                    }
                     match self.tab {
                         PluginTab::Available => self.show_available(ui),
                         PluginTab::Installed => self.show_installed(ui),
@@ -543,6 +535,11 @@ impl PluginManagerWindow {
             });
 
         self.show_wizard_modal(&ctx);
+        if let Some((tone, ref msg)) = self.toast
+            && widgets::toast(&ctx, tone, msg)
+        {
+            self.toast = None;
+        }
         if self.chrome.app_title_bar {
             window::edges(ui);
         }
