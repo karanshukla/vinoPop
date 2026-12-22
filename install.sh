@@ -365,6 +365,30 @@ fi
 build_gui() {
     cargo build --release --locked --manifest-path "$REPO_DIR/gui/Cargo.toml"
 }
+# The upgrader of 1.8.4 and older unpacks a release without its prebuilt
+# frontend, so fetch that here, checked like get.sh checks it (pinned by
+# `test_get_sh.py::test_an_upgrader_that_skips_the_frontend_still_gets_it`).
+fetch_gui() (
+    set -e
+    version="$(cat "$REPO_DIR/VERSION")"
+    base="${VINOPOP_RELEASE_BASE:-https://github.com/karanshukla/vinoPop/releases/download/$version}"
+    asset="vinopop-gui-$(uname -m)-linux"
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    cd "$work"
+    for name in SHA256SUMS "$asset"; do
+        curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors --connect-timeout 20 \
+            -o "$name" "$base/$name" || exit 1
+    done
+    awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 "  " f }' SHA256SUMS > want
+    [[ "$(wc -l < want)" -eq 1 ]] || exit 1
+    sha256sum -c --strict --quiet want || exit 1
+    install -Dm755 "$asset" "$REPO_DIR/bin/vinopop-gui"
+)
+if [[ ! -x "$REPO_DIR/bin/vinopop-gui" && -f "$REPO_DIR/VERSION" ]]; then
+    echo "[install] downloading the VinoUI frontend (vinopop-gui)..."
+    fetch_gui || echo "[install] could not download vinopop-gui for $(uname -m)"
+fi
 if [[ -x "$REPO_DIR/bin/vinopop-gui" ]]; then
     install -Dm755 "$REPO_DIR/bin/vinopop-gui" "$GUI_BIN_FILE"
 elif [[ -f "$REPO_DIR/gui/Cargo.toml" ]] && has cargo; then

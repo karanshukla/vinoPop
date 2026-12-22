@@ -443,7 +443,7 @@ impl SettingsWindow {
         let mut start_edit = false;
 
         Row::new(title).help(help).show(ui, |ui, _| {
-            ui.horizontal(|ui| {
+            crate::controls::in_order(ui, |ui| {
                 if editing {
                     if let Some((_, ref mut buf)) = self.editing_hotkey {
                         let resp = ui.add(widgets::field(buf, "super+shift+o", 150.0));
@@ -1214,7 +1214,7 @@ impl SettingsWindow {
             Row::new("System check")
                 .help("Run `vinopop --doctor --json` to inspect AI, display, and desktop state.")
                 .show(ui, |ui, _| {
-                    ui.horizontal(|ui| {
+                    crate::controls::in_order(ui, |ui| {
                         if loading {
                             widgets::spinner(ui);
                         } else if ui.add(Button::secondary("Run check").small()).clicked() {

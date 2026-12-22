@@ -750,7 +750,7 @@ fn crop_to_pointer_monitor(
     shot: image::DynamicImage,
     pointer: Pointer,
 ) -> (image::DynamicImage, Option<usize>) {
-    let monitors = outputs::wayland_monitors();
+    let monitors = outputs::session_monitors();
     let target = outputs::monitor_under(&monitors, pointer).and_then(|monitor| {
         let size = (shot.width(), shot.height());
         outputs::crop_in_screenshot(&monitors, monitor, size).map(|area| (monitor.index, area))
@@ -776,9 +776,8 @@ pub fn run_ocr_select(
             return ExitCode::FAILURE;
         }
     };
-    let on_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let (decoded, monitor) = match pointer {
-        Some(pointer) if on_wayland => crop_to_pointer_monitor(decoded, pointer),
+        Some(pointer) => crop_to_pointer_monitor(decoded, pointer),
         _ => (decoded, None),
     };
     let mut options = ocr_overlay_options(APP_ID);

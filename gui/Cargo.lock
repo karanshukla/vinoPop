@@ -2942,9 +2942,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vino-user-interface"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46388f31d8aae7c4d92568d64fceebbd6818e95698cb1da685e8aa7850a04f74"
+checksum = "68596d82e1ce493de5607d7e0531230b3cd819cd4ac21e3cfa8bac36c9edac9e"
 dependencies = [
  "eframe",
  "egui",
@@ -2955,7 +2955,7 @@ dependencies = [
 
 [[package]]
 name = "vinopop-gui"
-version = "1.8.4"
+version = "1.9.0"
 dependencies = [
  "glutin",
  "image",
@@ -2968,6 +2968,7 @@ dependencies = [
  "vino-user-interface",
  "wayland-backend",
  "wayland-client",
+ "x11rb",
 ]
 
 [[package]]
