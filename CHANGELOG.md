@@ -12,6 +12,7 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ### 🎨 Changed
 
+- vinoPop in the app menu always opens Settings, starting vinoPop if it isn't running. Before, it opened Settings only when vinoPop was already running. Start at login still opens nothing. `vinopop --settings` does the same from a terminal.
 - New look, through vino-user-interface 0.8.0: Material 3 Expressive shapes and spring motion. Under reduced motion nothing animates.
 - The snippet, action and plugin editors are proper dialogs. Escape closes them, and a click outside no longer loses what was typed.
 

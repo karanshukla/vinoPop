@@ -249,7 +249,7 @@ def _active_window_blocked(
 
 
 class App:
-    def __init__(self, enable_tray: bool = True) -> None:
+    def __init__(self, enable_tray: bool = True, show_settings: bool = False) -> None:
         self.settings = get_settings()
         plugin_loader.load_all()
 
@@ -290,7 +290,9 @@ class App:
         self._maybe_start_dblclick_watcher()
         if enable_tray:
             self._start_tray()
-        self._maybe_first_run()
+        # The welcome tour comes first, and alone, on a new install.
+        if not self._maybe_first_run() and show_settings:
+            loop.idle_add(self.open_settings)
         self._maybe_prefetch_model()
 
     def _maybe_prefetch_model(self) -> None:
@@ -822,9 +824,10 @@ class App:
         self._note_use()
         spawn_window(["about"])
 
-    def _maybe_first_run(self) -> None:
+    def _maybe_first_run(self) -> bool:
+        """Open the welcome tour once; True when it's opening."""
         if FIRST_RUN_MARKER.is_file():
-            return
+            return False
         FIRST_RUN_MARKER.parent.mkdir(parents=True, exist_ok=True)
         FIRST_RUN_MARKER.touch()
 
@@ -859,6 +862,7 @@ class App:
             return False
 
         loop.timeout_add(WELCOME_DELAY_MS, _open_welcome)
+        return True
 
     def _schedule_plugin_reload(self) -> None:
         """Debounced, so a burst of saves reloads the plugins once."""
@@ -908,6 +912,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument("--version", action="version", version=f"vinopop {__version__}")
     p.add_argument("--no-tray", action="store_true", help="Run without the system tray icon")
+    p.add_argument(
+        "--settings",
+        action="store_true",
+        help="Open Settings, starting vinoPop if needed (what the app menu runs)",
+    )
     p.add_argument("--debug", action="store_true", help="Verbose logging")
     p.add_argument(
         "--reset-first-run", action="store_true", help="Show the welcome tour again on launch"
@@ -937,8 +946,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 def _exec_again(entry_point: str) -> None:
     """Restart in this process with the entry point that started it (the
     launcher, or main.py from an old autostart entry). os.open fds are
-    close-on-exec, so the new process can take the single-instance lock."""
-    os.execv(sys.executable, [sys.executable, entry_point, *sys.argv[1:]])
+    close-on-exec, so the new process can take the single-instance lock.
+    A restart doesn't open Settings again."""
+    args = [arg for arg in sys.argv[1:] if arg != "--settings"]
+    os.execv(sys.executable, [sys.executable, entry_point, *args])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -960,7 +971,7 @@ def main(argv: list[str] | None = None) -> int:
     loop.init()
     theme.install_premium_theme(get_settings().get("theme", "dark") or "dark")
 
-    app = App(enable_tray=not args.no_tray)
+    app = App(enable_tray=not args.no_tray, show_settings=args.settings)
 
     _install_signal_handlers(app)
     log.info(

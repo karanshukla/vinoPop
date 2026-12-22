@@ -63,11 +63,11 @@ def _exec_argv(desktop_file: Path) -> list[str]:
 
 def test_desktop_exec_lines_survive_special_characters(installed):
     checkout, home, stubs = installed
-    for f in (
-        home / ".config/autostart/vinopop.desktop",
-        home / f".local/share/applications/{APP_ID}.desktop",
-    ):
-        assert _exec_argv(f) == [str(stubs / "vinopop-test-python"), str(checkout / "vinopop")]
+    command = [str(stubs / "vinopop-test-python"), str(checkout / "vinopop")]
+    assert _exec_argv(home / ".config/autostart/vinopop.desktop") == command
+    # The app menu opens Settings; login doesn't
+    launcher = home / f".local/share/applications/{APP_ID}.desktop"
+    assert _exec_argv(launcher) == [*command, "--settings"]
 
 
 def test_autostart_icon_is_the_installed_one(installed):
