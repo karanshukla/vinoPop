@@ -10,6 +10,8 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-22
+
 ### 🎨 Changed
 
 - vinoPop in the app menu always opens Settings, starting vinoPop if it isn't running. Before, it opened Settings only when vinoPop was already running. Start at login still opens nothing. `vinopop --settings` does the same from a terminal.
@@ -405,7 +407,8 @@ Wayland is KDE only (other compositors run under XWayland).
 Versions before 1.0.0 are LinuxPop's; see its
 [releases](https://github.com/GaimsDevSoftware/linuxpop/releases).
 
-[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/karanshukla/vinoPop/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/karanshukla/vinoPop/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/karanshukla/vinoPop/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/karanshukla/vinoPop/compare/v1.8.3...v1.8.4
