@@ -470,3 +470,42 @@ def test_dblclick_watcher_enables_on_record_display_and_stops(monkeypatch):
     assert not w._thread.is_alive()
     assert ("disable", "local") in calls
     assert w._record_display is None and w._local_display is None
+
+
+def _started_app(main_mod, monkeypatch, first_run, show_settings):
+    """What App.__init__ opens at startup, with everything else stubbed."""
+    opened = []
+    monkeypatch.setattr(main_mod.plugin_loader, "load_all", lambda: None)
+    monkeypatch.setattr(main_mod, "PopupWindow", lambda **_: None)
+    monkeypatch.setattr(main_mod.loop, "idle_add", lambda fn, *a: fn(*a))
+    for name in (
+        "_start_watcher",
+        "_start_hotkey",
+        "_start_clipboard_hotkey",
+        "_start_ocr_hotkey",
+        "_start_remote",
+        "_maybe_start_dblclick_watcher",
+        "_maybe_prefetch_model",
+    ):
+        monkeypatch.setattr(main_mod.App, name, lambda self: None)
+    monkeypatch.setattr(main_mod.App, "_maybe_first_run", lambda self: first_run)
+    monkeypatch.setattr(main_mod.App, "open_settings", lambda self: opened.append("settings"))
+    main_mod.App(enable_tray=False, show_settings=show_settings)
+    return opened
+
+
+def test_the_app_menu_opens_settings_and_login_does_not(main_mod, monkeypatch):
+    assert _started_app(main_mod, monkeypatch, first_run=False, show_settings=True) == ["settings"]
+    assert _started_app(main_mod, monkeypatch, first_run=False, show_settings=False) == []
+
+
+def test_the_welcome_tour_opens_alone(main_mod, monkeypatch):
+    assert _started_app(main_mod, monkeypatch, first_run=True, show_settings=True) == []
+
+
+def test_a_restart_does_not_open_settings_again(main_mod, monkeypatch):
+    ran = []
+    monkeypatch.setattr(main_mod.sys, "argv", ["vinopop", "--settings", "--no-tray"])
+    monkeypatch.setattr(main_mod.os, "execv", lambda _exe, argv: ran.append(argv[1:]))
+    main_mod._exec_again("/app/vinopop")
+    assert ran == [["/app/vinopop", "--no-tray"]]

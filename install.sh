@@ -442,14 +442,15 @@ EOF
 # systemd-xdg-autostart-generator warns on an executable .desktop
 chmod 644 "$AUTOSTART_FILE"
 
-# Write the launcher .desktop using the app ID as its icon name.
+# Write the launcher .desktop using the app ID as its icon name. It opens
+# Settings; the autostart entry above starts vinoPop quietly.
 cat > "$APP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=vinoPop
 GenericName=Text action popup
 Comment=PopClip-inspired floating popup of context-aware actions on selected text
-Exec=${EXEC_LINE}
+Exec=${EXEC_LINE} --settings
 Icon=${APP_ID}
 Terminal=false
 Categories=Utility;TextTools;

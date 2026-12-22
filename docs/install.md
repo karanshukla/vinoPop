@@ -22,7 +22,7 @@ pip install --user -r requirements-ai.txt   # optional: offline AI and OCR
 vinopop
 ```
 
-`install.sh` checks dependencies, sets up autostart and the app launcher, and writes `~/.local/bin/vinopop`.
+`install.sh` checks dependencies, sets up autostart and the app launcher, and writes `~/.local/bin/vinopop`. The app launcher opens Settings (`vinopop --settings`), starting vinoPop if needed.
 
 To uninstall, run `bash ~/vinopop/install.sh --uninstall`. This removes launchers, the AI model, and its compile cache, and lists remaining user data (settings, clipboard history). Add `--purge` to delete user data too.
 
