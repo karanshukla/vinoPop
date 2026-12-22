@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use vino_ui::a11y;
 use vino_ui::eframe::{self, egui};
 use vino_ui::icons::Icon;
-use vino_ui::widgets::{self, Button, ChipKind, Column, Dialog, Row, TextField, Tone};
+use vino_ui::widgets::{self, Button, ChipKind, Column, Dialog, Row, Slider, TextField, Tone};
 use vino_ui::{App as VinoApp, logo, theme, update, window};
 
 use crate::state::{
@@ -631,15 +631,17 @@ impl SettingsWindow {
                             }
                         });
 
-                    let mut debounce_ms = self.store.get_i64("selection_debounce_ms", 150) as f32;
+                    let mut debounce_ms = self.store.get_i64("selection_debounce_ms", 150);
                     Row::new("Selection debounce")
                         .help("Wait after a selection settles before showing the popup.")
                         .show(ui, |ui, named| {
-                            if widgets::slider(ui, named, &mut debounce_ms, 50.0..=1000.0, " ms")
+                            if Slider::new(&mut debounce_ms, 50..=1000)
+                                .step(10.0)
+                                .suffix(" ms")
+                                .show(ui, named)
                                 .changed()
                             {
-                                self.store
-                                    .set_i64("selection_debounce_ms", debounce_ms.round() as i64);
+                                self.store.set_i64("selection_debounce_ms", debounce_ms);
                                 self.save_and_notify();
                             }
                         });
@@ -722,15 +724,12 @@ impl SettingsWindow {
                             }
                         });
 
-                    let mut btn_size = self.store.get_i64("popup_button_size", 22) as f32;
+                    let mut btn_size = self.store.get_i64("popup_button_size", 22);
                     Row::new("Popup button size")
                         .help("Icon size inside the floating action bar (16–32 px).")
                         .show(ui, |ui, named| {
-                            if widgets::slider(ui, named, &mut btn_size, 16.0..=32.0, " px")
-                                .changed()
-                            {
-                                self.store
-                                    .set_i64("popup_button_size", btn_size.round() as i64);
+                            if widgets::slider(ui, named, &mut btn_size, 16..=32, " px").changed() {
+                                self.store.set_i64("popup_button_size", btn_size);
                                 self.save_and_notify();
                             }
                         });
@@ -739,13 +738,12 @@ impl SettingsWindow {
             Column::Right => {
                 widgets::group_label(ui, "Popup layout & tray");
                 widgets::group(ui, |ui| {
-                    let mut max_btns = self.store.get_i64("max_popup_buttons", 24) as f32;
+                    let mut max_btns = self.store.get_i64("max_popup_buttons", 24);
                     Row::new("Max popup buttons")
                         .help("Maximum actions shown on the first row before overflow.")
                         .show(ui, |ui, named| {
-                            if widgets::slider(ui, named, &mut max_btns, 4.0..=40.0, "").changed() {
-                                self.store
-                                    .set_i64("max_popup_buttons", max_btns.round() as i64);
+                            if widgets::slider(ui, named, &mut max_btns, 4..=40, "").changed() {
+                                self.store.set_i64("max_popup_buttons", max_btns);
                                 self.save_and_notify();
                             }
                         });
@@ -784,15 +782,12 @@ impl SettingsWindow {
                             }
                         });
 
-                    let mut idle_min = self.store.get_i64("tray_idle_minutes", 0) as f32;
+                    let mut idle_min = self.store.get_i64("tray_idle_minutes", 0);
                     Row::new("Hide tray after idle")
                         .help("0 keeps the tray icon visible at all times.")
                         .show(ui, |ui, named| {
-                            if widgets::slider(ui, named, &mut idle_min, 0.0..=60.0, " min")
-                                .changed()
-                            {
-                                self.store
-                                    .set_i64("tray_idle_minutes", idle_min.round() as i64);
+                            if widgets::slider(ui, named, &mut idle_min, 0..=60, " min").changed() {
+                                self.store.set_i64("tray_idle_minutes", idle_min);
                                 self.save_and_notify();
                             }
                         });
@@ -825,14 +820,12 @@ impl SettingsWindow {
                         "clipboard_hotkey",
                     );
 
-                    let mut hist_size = self.store.get_i64("clipboard_history_size", 25) as f32;
+                    let mut hist_size = self.store.get_i64("clipboard_history_size", 25);
                     Row::new("History size")
                         .help("Maximum recent clipboard items retained.")
                         .show(ui, |ui, named| {
-                            if widgets::slider(ui, named, &mut hist_size, 5.0..=200.0, "").changed()
-                            {
-                                self.store
-                                    .set_i64("clipboard_history_size", hist_size.round() as i64);
+                            if widgets::slider(ui, named, &mut hist_size, 5..=200, "").changed() {
+                                self.store.set_i64("clipboard_history_size", hist_size);
                                 self.save_and_notify();
                             }
                         });
@@ -915,13 +908,12 @@ impl SettingsWindow {
                     }
                 });
 
-            let mut min_len = self.store.get_i64("min_selection_length", 2) as f32;
+            let mut min_len = self.store.get_i64("min_selection_length", 2);
             Row::new("Minimum characters")
                 .help("Shortest selection that triggers the automatic popup.")
                 .show(ui, |ui, named| {
-                    if widgets::slider(ui, named, &mut min_len, 1.0..=20.0, "").changed() {
-                        self.store
-                            .set_i64("min_selection_length", min_len.round() as i64);
+                    if widgets::slider(ui, named, &mut min_len, 1..=20, "").changed() {
+                        self.store.set_i64("min_selection_length", min_len);
                         self.save_and_notify();
                     }
                 });
