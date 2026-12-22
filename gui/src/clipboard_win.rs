@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use vino_ui::a11y;
 use vino_ui::eframe::{self, egui};
 use vino_ui::icons::Icon;
-use vino_ui::widgets::{self, Button, Row};
+use vino_ui::widgets::{self, Button, Dialog, Row, TextField};
 use vino_ui::{logo, theme, window};
 
 use crate::state::{APP_ID, SettingsStore};
@@ -463,18 +463,14 @@ impl ClipboardWindow {
         let Some(ed) = self.editor.as_mut() else {
             return;
         };
-        let mut close = false;
-        let mut save = false;
         let title = if ed.id.is_some() {
             "Edit snippet"
         } else {
             "New snippet"
         };
-        egui::Window::new(title)
-            .collapsible(false)
-            .resizable(true)
-            .default_size([480.0, 380.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        let shown = Dialog::new(title)
+            .width(480.0)
+            .holds_work()
             .show(ctx, |ui| {
                 widgets::group(ui, |ui| {
                     Row::new("Name").show(ui, |ui, named| {
@@ -487,15 +483,12 @@ impl ClipboardWindow {
                         named(ui.add(widgets::field(&mut ed.category, "Work", 160.0)));
                     });
                 });
-                ui.add_space(8.0);
-                ui.label("Body");
-                ui.add(
-                    egui::TextEdit::multiline(&mut ed.body)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(7),
-                );
-                ui.add_space(6.0);
+                widgets::small(ui, "Body");
+                TextField::new(&mut ed.body)
+                    .name("Body")
+                    .mono()
+                    .rows(7)
+                    .show(ui);
                 ui.horizontal_wrapped(|ui| {
                     for ph in ["{date}", "{time}", "{clipboard}", "{cursor}", "{ask:Name}"] {
                         if ui.add(Button::secondary(ph).small()).clicked() {
@@ -503,20 +496,13 @@ impl ClipboardWindow {
                         }
                     }
                 });
-                ui.add_space(8.0);
                 let can_save = !ed.name.trim().is_empty() || !ed.body.trim().is_empty();
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(can_save, Button::primary("Save").small())
-                        .clicked()
-                    {
-                        save = true;
-                    }
-                    if ui.add(Button::secondary("Cancel").small()).clicked() {
-                        close = true;
-                    }
-                });
+                widgets::dialog_actions(ui, |ui| {
+                    let save = ui.add_enabled(can_save, Button::primary("Save")).clicked();
+                    (save, ui.add(Button::ghost("Cancel")).clicked())
+                })
             });
+        let (save, cancel) = shown.inner;
 
         if save {
             if let Some(e) = self.editor.take() {
@@ -528,7 +514,7 @@ impl ClipboardWindow {
                     category: e.category,
                 });
             }
-        } else if close {
+        } else if cancel || shown.closed {
             self.editor = None;
         }
     }
@@ -537,12 +523,8 @@ impl ClipboardWindow {
         if !self.show_guide {
             return;
         }
-        let mut open = self.show_guide;
-        egui::Window::new("Snippet placeholders")
-            .open(&mut open)
-            .collapsible(false)
-            .default_size([460.0, 320.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        let shown = Dialog::new("Snippet placeholders")
+            .width(460.0)
             .show(ctx, |ui| {
                 let items = [
                     ("{date}", "Current date (YYYY-MM-DD)"),
@@ -561,8 +543,9 @@ impl ClipboardWindow {
                         Row::new(token).help(desc).show(ui, |_ui, _| {});
                     }
                 });
+                widgets::dialog_actions(ui, |ui| ui.add(Button::secondary("Close")).clicked())
             });
-        self.show_guide = open;
+        self.show_guide = !(shown.inner || shown.closed);
     }
 }
 

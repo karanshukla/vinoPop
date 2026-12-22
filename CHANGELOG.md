@@ -10,6 +10,11 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+### 🎨 Changed
+
+- New look, through vino-user-interface 0.8.0: Material 3 Expressive shapes and spring motion. Under reduced motion nothing animates.
+- The snippet, action and plugin editors are proper dialogs. Escape closes them, and a click outside no longer loses what was typed.
+
 ## [1.9.1] - 2026-12-22
 
 ### 🐛 Bug Fixes
