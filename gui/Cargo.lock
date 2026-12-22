@@ -2968,6 +2968,7 @@ dependencies = [
  "vino-user-interface",
  "wayland-backend",
  "wayland-client",
+ "x11rb",
 ]
 
 [[package]]

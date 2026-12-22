@@ -14,6 +14,7 @@ use vino_ui::eframe::{self, egui};
 use vino_ui::icons::{self, Icon};
 use vino_ui::theme;
 
+use crate::outputs::{self, Monitor};
 use crate::state::{APP_ID, SettingsStore};
 use crate::window_chrome::{floating_options, install_theme};
 
@@ -223,6 +224,10 @@ pub struct PopupApp {
     pub hold_events: bool,
     held: Vec<String>,
     applied_theme: Option<String>,
+    /// The X11 monitors, read at each showing. Empty for the layer-shell
+    /// backend, which places the bar itself.
+    monitors: Vec<Monitor>,
+    pub on_x11: bool,
 }
 
 impl PopupApp {
@@ -234,7 +239,26 @@ impl PopupApp {
             hold_events: false,
             held: Vec::new(),
             applied_theme: None,
+            monitors: Vec::new(),
+            on_x11: false,
         }
+    }
+
+    /// Size the window and keep all of it on the monitor.
+    fn place(&self, ctx: &egui::Context, pos: [f32; 2], size: egui::Vec2) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        let ppp = ctx.pixels_per_point();
+        let px = |points: f32| (points * ppp).round() as i32;
+        let (x, y) = outputs::keep_on_monitor(
+            &self.monitors,
+            (px(pos[0]), px(pos[1])),
+            (px(size.x), px(size.y)),
+            px(EDGE_MARGIN),
+        );
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
+            x as f32 / ppp,
+            y as f32 / ppp,
+        )));
     }
 
     fn emit(&mut self, ev: PopupEvent) {
@@ -277,11 +301,10 @@ impl PopupApp {
             st.dirty_viewport = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(st.visible));
             if st.visible {
-                let sz = st.estimated_size();
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(sz[0], sz[1])));
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
-                    st.pos[0], st.pos[1],
-                )));
+                if self.on_x11 {
+                    self.monitors = outputs::session_monitors();
+                }
+                self.place(&ctx, st.pos, st.estimated_size().into());
             }
         }
 
@@ -472,7 +495,11 @@ impl PopupApp {
             );
             let have = ctx.content_rect().size();
             if (want - have).abs().max_elem() > 1.0 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(want));
+                if self.on_x11 {
+                    self.place(&ctx, st.pos, want);
+                } else {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(want));
+                }
             }
         }
 
@@ -720,6 +747,8 @@ impl eframe::App for PopupApp {
 /// The bar's frame padding (plus its 1 px stroke on each side).
 const POPUP_PAD_X: f32 = 8.0;
 const POPUP_PAD_Y: f32 = 6.0;
+/// The gap kept to the screen edge, as `_EDGE_MARGIN` in `ui/popup.py`.
+const EDGE_MARGIN: f32 = 8.0;
 
 pub fn run(serve: bool) -> ExitCode {
     let store = SettingsStore::load();
@@ -816,7 +845,9 @@ pub fn run(serve: bool) -> ExitCode {
             if let Ok(mut st) = app_state.lock() {
                 st.egui_ctx = Some(cc.egui_ctx.clone());
             }
-            Ok(Box::new(PopupApp::new(app_state, serve)))
+            let mut app = PopupApp::new(app_state, serve);
+            app.on_x11 = std::env::var_os("WAYLAND_DISPLAY").is_none();
+            Ok(Box::new(app))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,

@@ -10,6 +10,16 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+### 🐛 Bug Fixes
+
+- On Xorg with several monitors, Screen OCR opens on the monitor under the pointer and captures only that one.
+- The X11 popup stays inside its monitor's edges.
+- Deleting a custom action asks first.
+
+### ⚙️ Dependencies
+
+- vinoSpeak 1.4.0. Read aloud no longer crashes when it compiles on the GPU while the P-cores are parked.
+
 ## [1.9.0] - 2026-12-21
 
 ### 🚀 Features

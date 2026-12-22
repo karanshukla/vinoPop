@@ -22,6 +22,7 @@ raw-window-handle = "0.6"
 smithay-client-toolkit = { version = "0.19", default-features = false }
 wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-client = "0.31"
+x11rb = { version = "0.13", default-features = false, features = ["randr"] }
 
 [dev-dependencies]
 tempfile = "3"

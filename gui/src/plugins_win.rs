@@ -243,6 +243,8 @@ pub struct PluginManagerWindow {
     recipes: Vec<(PathBuf, RecipeData)>,
     order_items: Vec<String>,
     wizard: Option<RecipeWizardState>,
+    /// The custom action whose Delete waits for a second click.
+    confirm_delete: Option<PathBuf>,
     search: String,
     toast: Option<(Tone, String)>,
 }
@@ -259,6 +261,7 @@ impl PluginManagerWindow {
             recipes: Vec::new(),
             order_items: Vec::new(),
             wizard: None,
+            confirm_delete: None,
             search: String::new(),
             toast: None,
         };
@@ -712,6 +715,7 @@ impl PluginManagerWindow {
             .into_iter()
             .collect();
         let mut edit_req: Option<(PathBuf, RecipeData)> = None;
+        let mut confirm_req = self.confirm_delete.clone();
         let mut delete_req: Option<PathBuf> = None;
         let mut disabled_changed = false;
         let mut switch_on: Option<(PathBuf, RecipeData)> = None;
@@ -723,6 +727,21 @@ impl PluginManagerWindow {
                 Row::new(recipe.display_label())
                     .help(&help)
                     .show(ui, |ui, _| {
+                        if self.confirm_delete.as_ref() == Some(path) {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(Button::destructive("Confirm delete").small())
+                                    .clicked()
+                                {
+                                    delete_req = Some(path.clone());
+                                    confirm_req = None;
+                                }
+                                if ui.add(Button::secondary("Cancel").small()).clicked() {
+                                    confirm_req = None;
+                                }
+                            });
+                            return;
+                        }
                         ui.horizontal(|ui| {
                             if widgets::switch(ui, &mut enabled, &recipe.name).changed() {
                                 if enabled {
@@ -738,13 +757,15 @@ impl PluginManagerWindow {
                             if ui.add(Button::secondary("Edit").small()).clicked() {
                                 edit_req = Some((path.clone(), recipe.clone()));
                             }
-                            if ui.add(Button::ghost("Delete").small()).clicked() {
-                                delete_req = Some(path.clone());
+                            if ui.add(Button::ghost("Delete…").small()).clicked() {
+                                confirm_req = Some(path.clone());
                             }
                         });
                     });
             }
         });
+
+        self.confirm_delete = confirm_req;
 
         if let Some((path, mut recipe)) = switch_on {
             recipe.enabled = true;
@@ -764,7 +785,10 @@ impl PluginManagerWindow {
             self.wizard = Some(RecipeWizardState::edit(path, recipe));
         }
         if let Some(path) = delete_req {
-            let _ = fs::remove_file(&path);
+            if let Err(err) = fs::remove_file(&path) {
+                self.toast = Some((Tone::Error, format!("Could not delete the action: {err}")));
+                return;
+            }
             self.refresh_all();
             trigger_daemon("reload-plugins");
         }
@@ -1249,5 +1273,44 @@ pub fn run(tab: Option<&str>) -> ExitCode {
             eprintln!("[vinopop-gui] plugins window failed: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vino_ui::egui_kittest::Harness;
+    use vino_ui::egui_kittest::kittest::Queryable;
+    use vino_ui::theme;
+
+    use super::*;
+
+    #[test]
+    fn deleting_a_custom_action_asks_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mine.json");
+        let raw = r#"{"name":"mine","action":{"type":"open_url","template":"https://x"}}"#;
+        fs::write(&path, raw).unwrap();
+        let store = SettingsStore::load_from(dir.path().join("settings.json"));
+        let mut win = PluginManagerWindow::new(Some(PluginTab::Custom), store);
+        win.recipes = vec![(path.clone(), serde_json::from_str(raw).unwrap())];
+        let mut harness = Harness::builder().with_size([860.0, 620.0]).build_ui_state(
+            |ui, win: &mut PluginManagerWindow| {
+                theme::install(ui.ctx());
+                win.show(ui);
+            },
+            win,
+        );
+        harness.run_steps(2);
+
+        harness.get_by_label("Delete…").click();
+        harness.run_steps(3);
+        assert!(path.is_file());
+        harness.get_by_label("Confirm delete");
+
+        harness.get_by_label("Cancel").click();
+        harness.run_steps(3);
+        assert!(path.is_file());
+        assert!(harness.query_by_label("Confirm delete").is_none());
+        harness.get_by_label("Delete…");
     }
 }

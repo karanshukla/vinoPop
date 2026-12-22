@@ -1,4 +1,5 @@
-//! The Wayland outputs, for putting the OCR overlay on the pointer's monitor.
+//! The session's monitors, for putting the OCR overlay on the pointer's one
+//! and keeping the X11 popup inside one.
 
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
@@ -6,9 +7,12 @@ use smithay_client_toolkit::{delegate_output, delegate_registry, registry_handle
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_output;
 use wayland_client::{Connection, QueueHandle};
+use x11rb::connection::Connection as _;
+use x11rb::protocol::randr::ConnectionExt as _;
 
-/// One output in global logical pixels. `index` is its place in the
-/// compositor's list, which is winit's `available_monitors()` order.
+/// One output, in global logical pixels on Wayland and root window pixels on
+/// X11 (where `scale` is 1). `index` is its place in winit's
+/// `available_monitors()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Monitor {
     pub index: usize,
@@ -79,17 +83,70 @@ pub fn crop_in_screenshot(
     (w > 0 && h > 0).then_some((x, y, w, h))
 }
 
+/// Where the X11 popup's top left goes so the whole bar stays on the monitor
+/// it was asked for, `margin` in from the edges. All in root window pixels.
+pub fn keep_on_monitor(
+    monitors: &[Monitor],
+    pos: (i32, i32),
+    size: (i32, i32),
+    margin: i32,
+) -> (i32, i32) {
+    let centre = (pos.0 + size.0 / 2, pos.1 + size.1 / 2);
+    let distance = |m: &&Monitor| {
+        let dx = (m.x - centre.0).max(centre.0 - (m.x + m.w - 1)).max(0);
+        let dy = (m.y - centre.1).max(centre.1 - (m.y + m.h - 1)).max(0);
+        i64::from(dx).pow(2) + i64::from(dy).pow(2)
+    };
+    let Some(m) = monitors.iter().min_by_key(distance) else {
+        return pos;
+    };
+    let fit = |at: i32, len: i32, start: i32, span: i32| {
+        at.min(start + span - len - margin).max(start + margin)
+    };
+    (fit(pos.0, size.0, m.x, m.w), fit(pos.1, size.1, m.y, m.h))
+}
+
+/// The monitors of the session the windows will open in.
+pub fn session_monitors() -> Vec<Monitor> {
+    let (kind, found) = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        ("Wayland", query())
+    } else {
+        ("X11", query_x11())
+    };
+    found.unwrap_or_else(|err| {
+        eprintln!("[vinopop-gui] could not list {kind} monitors: {err}");
+        Vec::new()
+    })
+}
+
+/// The active CRTCs in the server's order, as winit lists them.
+fn query_x11() -> Result<Vec<Monitor>, Box<dyn std::error::Error>> {
+    let (conn, screen) = x11rb::connect(None)?;
+    let root = conn.setup().roots[screen].root;
+    let resources = conn.randr_get_screen_resources_current(root)?.reply()?;
+    let mut monitors = Vec::new();
+    for crtc in resources.crtcs {
+        let info = conn
+            .randr_get_crtc_info(crtc, resources.config_timestamp)?
+            .reply()?;
+        if info.width == 0 || info.height == 0 || info.outputs.is_empty() {
+            continue;
+        }
+        monitors.push(Monitor {
+            index: monitors.len(),
+            x: info.x.into(),
+            y: info.y.into(),
+            w: info.width.into(),
+            h: info.height.into(),
+            scale: 1,
+        });
+    }
+    Ok(monitors)
+}
+
 struct State {
     registry: RegistryState,
     outputs: OutputState,
-}
-
-/// Every output of the running Wayland session; empty without one.
-pub fn wayland_monitors() -> Vec<Monitor> {
-    query().unwrap_or_else(|err| {
-        eprintln!("[vinopop-gui] could not list monitors: {err}");
-        Vec::new()
-    })
 }
 
 fn query() -> Result<Vec<Monitor>, Box<dyn std::error::Error>> {
@@ -186,6 +243,19 @@ mod tests {
             Some((0, 720, 2560, 1440))
         );
         assert_eq!(crop_in_screenshot(&both, LAPTOP, (3200, 100)), None);
+    }
+
+    #[test]
+    fn the_x11_popup_stays_on_its_monitor() {
+        let left = Monitor { scale: 1, ..LAPTOP };
+        let both = [left, DESK];
+        let keep = |pos, size| keep_on_monitor(&both, pos, size, 8);
+        assert_eq!(keep((1500, 100), (400, 52)), (1500, 100));
+        assert_eq!(keep((3000, 1060), (400, 52)), (2792, 1020));
+        assert_eq!(keep((900, 1070), (400, 52)), (872, 1020));
+        assert_eq!(keep((9000, -500), (400, 52)), (2792, 8));
+        assert_eq!(keep((1400, 100), (5000, 52)), (1288, 100));
+        assert_eq!(keep_on_monitor(&[], (5, 6), (400, 52), 8), (5, 6));
     }
 
     #[test]
