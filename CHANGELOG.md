@@ -10,6 +10,8 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-22
+
 ### 🐛 Bug Fixes
 
 - On Xorg with several monitors, Screen OCR opens on the monitor under the pointer and captures only that one.
@@ -392,7 +394,8 @@ Wayland is KDE only (other compositors run under XWayland).
 Versions before 1.0.0 are LinuxPop's; see its
 [releases](https://github.com/GaimsDevSoftware/linuxpop/releases).
 
-[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/karanshukla/vinoPop/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/karanshukla/vinoPop/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/karanshukla/vinoPop/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/karanshukla/vinoPop/compare/v1.8.2...v1.8.3
