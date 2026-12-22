@@ -346,7 +346,7 @@ impl AiBubbleApp {
                 egui::Frame::NONE
                     .fill(p.surface)
                     .stroke(egui::Stroke::new(1.0, p.rule))
-                    .corner_radius(10.0)
+                    .corner_radius(theme::shape::LARGE)
                     .inner_margin(egui::Margin::same(14))
                     .show(ui, |ui| {
                         egui::ScrollArea::vertical()

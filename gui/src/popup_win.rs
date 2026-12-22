@@ -386,7 +386,7 @@ impl PopupApp {
                 egui::Frame::NONE
                     .fill(p.surface)
                     .stroke(egui::Stroke::new(1.0, p.rule_strong))
-                    .corner_radius(10.0)
+                    .corner_radius(theme::shape::LARGE)
                     .inner_margin(egui::Margin::symmetric(
                         POPUP_PAD_X as i8,
                         POPUP_PAD_Y as i8,
@@ -634,13 +634,18 @@ fn draw_popup_button(
     } else {
         tile_fill
     };
+    let radius = if resp.is_pointer_button_down_on() {
+        theme::shape::SMALL
+    } else {
+        theme::shape::MEDIUM
+    };
     if bg != egui::Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, 6.0, bg);
+        ui.painter().rect_filled(rect, radius, bg);
     }
     if selected {
         ui.painter().rect_stroke(
             rect,
-            6.0,
+            radius,
             egui::Stroke::new(1.5, p.accent),
             egui::StrokeKind::Inside,
         );
@@ -648,7 +653,7 @@ fn draw_popup_button(
         let stroke_alpha = if dark { 70 } else { 55 };
         ui.painter().rect_stroke(
             rect,
-            6.0,
+            radius,
             egui::Stroke::new(
                 1.0,
                 egui::Color32::from_rgba_unmultiplied(

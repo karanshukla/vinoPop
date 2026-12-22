@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use vino_ui::a11y;
 use vino_ui::eframe::{self, egui};
 use vino_ui::icons::{self, Icon};
-use vino_ui::widgets::{self, Button, ChipKind, Row, Tone};
+use vino_ui::widgets::{self, Button, ChipKind, Dialog, Row, TextField, Tone};
 use vino_ui::{logo, theme, window};
 
 use crate::state::{
@@ -819,14 +819,9 @@ impl PluginManagerWindow {
         let mut close_wizard = false;
         let mut save_recipe: Option<(Option<PathBuf>, RecipeData)> = None;
 
-        egui::Window::new("Custom action wizard")
-            .collapsible(false)
-            .resizable(true)
-            .default_size([640.0, 500.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
+        let shown = Dialog::new("Custom action wizard").width(600.0).holds_work().show(ctx, |ui| {
                 let steps = ["Intro", "Action", "Label & Icon", "Details", "Filter", "Confirm"];
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for (i, label) in steps.iter().enumerate() {
                         let kind = if i == wiz.step {
                             ChipKind::Ok
@@ -967,14 +962,11 @@ impl PluginManagerWindow {
                             _ => "Output template:",
                         };
                         ui.label(label);
-                        ui.add_space(4.0);
-                        ui.add(
-                            egui::TextEdit::multiline(&mut wiz.recipe.action.template)
-                                .font(egui::TextStyle::Monospace)
-                                .desired_width(f32::INFINITY)
-                                .desired_rows(5),
-                        );
-                        ui.add_space(6.0);
+                        TextField::new(&mut wiz.recipe.action.template)
+                            .name(label)
+                            .mono()
+                            .rows(5)
+                            .show(ui);
                         ui.horizontal_wrapped(|ui| {
                             for ph in ["{text}", "{text_url}", "{text_upper}", "{text_lower}", "{text_strip}"] {
                                 if ui.add(Button::secondary(ph).small()).clicked() {
@@ -1033,21 +1025,13 @@ impl PluginManagerWindow {
                     }
                 }
 
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if ui.add(Button::ghost("Cancel").small()).clicked() {
-                        close_wizard = true;
-                    }
-                    if wiz.step > 0 && ui.add(Button::secondary("Back").small()).clicked() {
-                        wiz.step -= 1;
-                        wiz.error = None;
-                    }
+                widgets::dialog_actions(ui, |ui| {
                     if wiz.step + 1 < steps.len() {
-                        if ui.add(Button::primary("Next").small()).clicked() {
+                        if ui.add(Button::primary("Next")).clicked() {
                             wiz.step += 1;
                             wiz.error = None;
                         }
-                    } else if ui.add(Button::primary("Save action").small()).clicked() {
+                    } else if ui.add(Button::primary("Save action")).clicked() {
                         let label_empty = wiz.recipe.tooltip.trim().is_empty();
                         let name_empty = wiz.recipe.name.trim().is_empty();
                         if label_empty && name_empty {
@@ -1073,10 +1057,17 @@ impl PluginManagerWindow {
                             save_recipe = Some((wiz.editing_file.clone(), r));
                         }
                     }
+                    if wiz.step > 0 && ui.add(Button::secondary("Back")).clicked() {
+                        wiz.step -= 1;
+                        wiz.error = None;
+                    }
+                    if ui.add(Button::ghost("Cancel")).clicked() {
+                        close_wizard = true;
+                    }
                 });
             });
 
-        if close_wizard {
+        if close_wizard || shown.closed {
             self.wizard = None;
         } else if let Some((existing, recipe)) = save_recipe {
             let dir = user_recipes_dir();

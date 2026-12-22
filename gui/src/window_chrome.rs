@@ -215,7 +215,7 @@ fn widgets_combo(
     id_salt: &str,
     selected: String,
     width: f32,
-    body: impl FnOnce(&mut egui::Ui),
+    body: impl FnOnce(&mut vino_ui::ComboUi<'_>),
 ) -> egui::Response {
     vino_ui::widgets::combo(ui, id_salt, selected, width)
         .show_ui(ui, body)

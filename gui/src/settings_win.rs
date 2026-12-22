@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use vino_ui::a11y;
 use vino_ui::eframe::{self, egui};
 use vino_ui::icons::Icon;
-use vino_ui::widgets::{self, Button, ChipKind, Column, Row, Tone};
+use vino_ui::widgets::{self, Button, ChipKind, Column, Dialog, Row, TextField, Tone};
 use vino_ui::{App as VinoApp, logo, theme, update, window};
 
 use crate::state::{
@@ -1244,36 +1244,22 @@ impl SettingsWindow {
         let Some(modal) = self.modal.as_mut() else {
             return;
         };
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.modal = None;
-            return;
-        }
-        let mut save_clicked = false;
-        let mut cancel_clicked = false;
-        egui::Window::new(modal.title)
-            .collapsible(false)
-            .resizable(true)
-            .default_size([520.0, 360.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        let shown = Dialog::new(modal.title)
+            .text(modal.help)
+            .width(520.0)
+            .holds_work()
             .show(ctx, |ui| {
-                widgets::small(ui, modal.help);
-                ui.add_space(6.0);
-                ui.add(
-                    egui::TextEdit::multiline(&mut modal.buffer)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(12),
-                );
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.add(Button::primary("Save").small()).clicked() {
-                        save_clicked = true;
-                    }
-                    if ui.add(Button::secondary("Cancel").small()).clicked() {
-                        cancel_clicked = true;
-                    }
-                });
+                TextField::new(&mut modal.buffer)
+                    .name(modal.title)
+                    .mono()
+                    .rows(12)
+                    .show(ui);
+                widgets::dialog_actions(ui, |ui| {
+                    let save = ui.add(Button::primary("Save")).clicked();
+                    (save, ui.add(Button::ghost("Cancel")).clicked())
+                })
             });
+        let (save_clicked, cancel_clicked) = shown.inner;
 
         if save_clicked {
             if let Some(m) = self.modal.take() {
@@ -1314,7 +1300,7 @@ impl SettingsWindow {
                 }
                 self.save_and_notify();
             }
-        } else if cancel_clicked {
+        } else if cancel_clicked || shown.closed {
             self.modal = None;
         }
     }
