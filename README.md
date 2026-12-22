@@ -4,6 +4,8 @@
 
 <p align="center">A Linux text-selection popup bar inspired by PopClip, with offline AI actions running locally on your Intel NPU.</p>
 
+<p align="center">Based on <a href="https://github.com/GaimsDevSoftware/linuxpop">LinuxPop</a> by Robert Berge.</p>
+
 <p align="center"><img src="docs/media/popup.svg" width="800" alt="Dragging over a paragraph in Kate pops a dark bar of buttons above it: copy, search, translate, summarize, rewrite, explain and +9. Clicking Summarize opens a bubble that streams a two-sentence summary from the local model, with Copy and Replace chips. Then selecting a sudo modprobe command pops a shorter bar whose highlighted button is Run in terminal."></p>
 
 When you highlight text in any app, vinoPop opens a floating action bar above the selection. Depending on what you selected, you can copy, search, translate, summarize, rewrite, or explain it with a local model, run it in a terminal, encode it, or evaluate math.
