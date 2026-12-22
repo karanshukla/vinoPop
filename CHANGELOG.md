@@ -16,6 +16,11 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 - New look, through vino-user-interface 0.8.0: Material 3 Expressive shapes and spring motion. Under reduced motion nothing animates.
 - The snippet, action and plugin editors are proper dialogs. Escape closes them, and a click outside no longer loses what was typed.
 
+### 🐛 Bug Fixes
+
+- Settings sliders for sizes, counts, minutes and milliseconds move in whole steps. They showed fractions like 22.3 px that were rounded away when saved.
+- Sliders drag from where you grab the handle instead of jumping to the pointer, through vino-user-interface 0.8.1.
+
 ## [1.9.1] - 2026-12-22
 
 ### 🐛 Bug Fixes
