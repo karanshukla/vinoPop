@@ -1,6 +1,68 @@
-# Contributing to vinoPop
+# Contributing
 
-Plugins are the main way to extend vinoPop.
+Plugins are the main way to extend vinoPop. See [Writing a plugin](#writing-a-plugin).
+
+## Useful reports
+
+Include in a bug report:
+
+- Distro and desktop (`echo $XDG_CURRENT_DESKTOP`)
+- Output from `vinopop --debug` (or `./vinopop --debug`)
+- Steps to reproduce
+
+## Development setup
+
+Build the frontend with `cargo build --release --manifest-path gui/Cargo.toml` (`ui/gui_bridge.py` finds `gui/target/release/vinopop-gui` first), then run `./vinopop`.
+
+Tests and linters run without OpenVINO:
+
+```bash
+uv venv
+uv pip install --group dev
+```
+
+Enable the git hooks (`scripts/lint.sh`, `scripts/check_commits.sh`):
+
+```bash
+git config core.hooksPath .githooks
+```
+
+## Before pushing
+
+```bash
+uv run poe check    # ruff, ruff format --check, mypy, pytest
+```
+
+`uv run poe fix` fixes formatting and lint issues, and `uv run poe security` runs Bandit.
+
+If you changed `gui/`, also run the following. Its window tests render every window headless with egui_kittest.
+
+```bash
+cargo fmt --manifest-path gui/Cargo.toml -- --check
+cargo clippy --manifest-path gui/Cargo.toml --locked --all-targets -- -D warnings
+cargo test --manifest-path gui/Cargo.toml --locked
+```
+
+## Guidelines
+
+- **Scope:** Keep each PR to one concern.
+- **Hardware-free tests:** Add headless tests where possible, and note hardware or desktop-only checks in the PR.
+- **Comments:** Prefer clear naming and tests over comments, and cite test-pinned rules as ``(pinned by `tests/test_x.py::test_name`)``. See [docs/comment-style.md](docs/comment-style.md), checked by `tests/test_doc_links.py`.
+- **Commits:** Use Conventional Commits (`feat:`, `fix:`, `docs:`, etc.); `CHANGELOG.md` is written from `git cliff`.
+- **Widgets:** Use VinoUI's widgets (`Row`, `widgets::switch`, `widgets::icon_button`), which carry accessible names, and give any custom icon-only control a label.
+- **UI strings and docs:** Keep UI strings in English, and update `README.md` for new top-level features.
+
+## LLM contributions
+
+LLM contributions are welcome. Please follow these practices:
+
+- **Keep changes small and specific.** One tightly scoped change per PR. Don't lump in multiple fixes unless they depend on each other.
+- **Own all your code.** Be ready to explain it, take feedback and make changes.
+- **Write simply.** PR descriptions and commit messages should be short and easy to understand. Technical details belong in self-documenting code.
+- **Say when you're unsure.** Open a draft PR, and an issue that references it if you want to discuss the approach. Proofs of concept are welcome, but don't expect a quick merge.
+- **Ask before introducing anything new.** New standards, architectures, languages and libraries need the maintainer's approval first. Open an issue to discuss them.
+- **Refactor safely.** Smaller refactors are welcome if they make the code cleaner and better structured (SOLID principles). Add tests that cover the current behaviour first.
+- **Always state your testing hardware and setup:** distro, desktop, X11 or Wayland, and CPU/NPU for the AI actions. If you couldn't test something, say so.
 
 ## Project layout
 
@@ -94,47 +156,6 @@ Open a PR adding:
    ```
 
 Increment the version in both the file and `manifest.json` on updates. If removing a bundled plugin, add it to `plugins_repo/retired.json`. Check external tools with `shutil.which(...)` and notify via `actions.notify`.
-
-## Bug reports & feature requests
-
-Include:
-- Distro and desktop (`echo $XDG_CURRENT_DESKTOP`)
-- Output from `vinopop --debug` (or `./vinopop --debug`)
-- Steps to reproduce
-
-## Development setup
-
-Build the frontend with `cargo build --release --manifest-path gui/Cargo.toml` (`ui/gui_bridge.py` finds `gui/target/release/vinopop-gui` first), then run `./vinopop`.
-
-Tests and linters run without OpenVINO:
-
-```bash
-uv venv
-uv pip install --group dev
-uv run poe check    # ruff, ruff format --check, mypy, pytest
-```
-
-Use `uv run poe fix` to format/fix lint issues, `uv run poe security` for Bandit, and enable git hooks (`scripts/lint.sh`, `scripts/check_commits.sh`):
-
-```bash
-git config core.hooksPath .githooks
-```
-
-The frontend's window tests render every window headless with egui_kittest:
-
-```bash
-cargo test --manifest-path gui/Cargo.toml
-```
-
-Use VinoUI's widgets (`Row`, `widgets::switch`, `widgets::icon_button`), which carry accessible names, and give any custom icon-only control a label.
-
-## Pull requests
-
-- Keep PRs focused on one concern and ensure `uv run poe check` passes.
-- Add headless tests where possible; note hardware/desktop-only checks in the PR description.
-- Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, etc.).
-- Prefer clear naming and tests over comments; cite test-pinned rules as ``(pinned by `tests/test_x.py::test_name`)`` ([docs/comment-style.md](docs/comment-style.md), checked by `tests/test_doc_links.py`).
-- Keep UI strings in English and update `README.md` for new top-level features.
 
 ## Releasing
 
