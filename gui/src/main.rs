@@ -504,6 +504,7 @@ mod tests {
     fn ask_placeholders_submits_values() {
         use crate::dialogs::AskPlaceholdersApp;
         use vino_ui::eframe::egui;
+        use vino_ui::egui_kittest::kittest::Queryable;
 
         let fields = serde_json::from_str(
             r#"[{"label":"Name"},{"label":"Status","options":["Open","Closed"]}]"#,
@@ -520,10 +521,93 @@ mod tests {
                 shown.borrow_mut().show(ui);
             });
         harness.run();
+        harness.get_by_label("Name").focus();
+        harness.run();
         harness.key_press(egui::Key::Enter);
+        harness.run();
+        assert_eq!(
+            app.borrow().submitted,
+            None,
+            "Enter on first field must not submit prematurely"
+        );
+        harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::Enter);
         harness.run();
         assert_eq!(app.borrow().submitted, Some(true));
         assert_eq!(app.borrow().values()["Status"], "Open");
+    }
+
+    #[test]
+    fn popup_overflow_button_is_keyboard_reachable() {
+        use std::sync::{Arc, Mutex};
+        use vino_ui::eframe::egui;
+
+        let state = Arc::new(Mutex::new(PopupState::default()));
+        {
+            let mut st = state.lock().unwrap();
+            let buttons: Vec<PopupButtonSpec> = (0..10)
+                .map(|i| PopupButtonSpec {
+                    id: format!("act_{i}"),
+                    icon: "edit-copy".into(),
+                    label: format!("Action {i}"),
+                    tooltip: format!("Action {i}"),
+                })
+                .collect();
+            st.apply_command(PopupCommand::Show {
+                buttons,
+                x: 0.0,
+                y: 0.0,
+                via_hotkey: false,
+                max_buttons: Some(4),
+                overflow_mode: Some("expand".into()),
+                button_size: Some(36.0),
+                icon_style: Some("glyph".into()),
+                text_labels: Some(false),
+                initial_grace_ms: None,
+                leave_grace_ms: None,
+                theme: None,
+            });
+        }
+        let mut app = PopupApp::new(Arc::clone(&state), true);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(320.0, 120.0))
+            .build_ui(move |ui| {
+                theme::install(ui.ctx());
+                app.show(ui);
+            });
+        harness.run();
+        // 4 row-1 buttons (indices 0..4) + overflow button (index 4).
+        for _ in 0..5 {
+            harness.key_press(egui::Key::ArrowRight);
+            harness.run();
+        }
+        assert_eq!(state.lock().unwrap().selected, Some(4));
+        assert!(!state.lock().unwrap().expanded);
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        assert!(state.lock().unwrap().expanded);
+    }
+
+    #[test]
+    fn onboarding_esc_does_not_save_preferences() {
+        use vino_ui::eframe::egui;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let store = SettingsStore::load_from(path.clone());
+        let mut onboarding = OnboardingWindow::new(store);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(640.0, 480.0))
+            .build_ui(move |ui| {
+                theme::install(ui.ctx());
+                onboarding.show(ui);
+            });
+        harness.run();
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+        assert!(
+            !path.exists(),
+            "Esc should dismiss onboarding without writing settings"
+        );
     }
 
     #[test]
