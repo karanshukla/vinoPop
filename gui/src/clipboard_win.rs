@@ -282,7 +282,12 @@ impl ClipboardWindow {
                             .cloned()
                             .collect();
                         if filtered.is_empty() {
-                            widgets::empty_state(ui, "No recent clipboard items.", |_| {});
+                            let msg = if q.is_empty() {
+                                "No recent clipboard items.".to_owned()
+                            } else {
+                                format!("No matches for \"{}\".", self.search.trim())
+                            };
+                            widgets::empty_state(ui, &msg, |_| {});
                             return;
                         }
                         self.selected_idx = self.selected_idx.min(filtered.len() - 1);
@@ -319,16 +324,19 @@ impl ClipboardWindow {
                                         } else {
                                             Button::secondary("Paste").small()
                                         };
-                                        if ui.add(paste_btn).clicked() {
+                                        if a11y::for_what(ui.add(paste_btn), &title).clicked() {
                                             action_to_emit = Some(ClipboardAction::PasteHistory {
                                                 id: item.id.clone(),
                                             });
                                         }
-                                        if widgets::icon_button(
-                                            ui,
-                                            vino_ui::ButtonKind::Ghost,
-                                            Icon::Pin,
-                                            "Pin as snippet",
+                                        if a11y::for_what(
+                                            widgets::icon_button(
+                                                ui,
+                                                vino_ui::ButtonKind::Ghost,
+                                                Icon::Pin,
+                                                "Pin as snippet",
+                                            ),
+                                            &title,
                                         )
                                         .clicked()
                                         {
@@ -336,11 +344,14 @@ impl ClipboardWindow {
                                                 id: item.id.clone(),
                                             });
                                         }
-                                        if widgets::icon_button(
-                                            ui,
-                                            vino_ui::ButtonKind::Ghost,
-                                            Icon::Trash,
-                                            "Delete",
+                                        if a11y::for_what(
+                                            widgets::icon_button(
+                                                ui,
+                                                vino_ui::ButtonKind::Ghost,
+                                                Icon::Trash,
+                                                "Delete",
+                                            ),
+                                            &title,
                                         )
                                         .clicked()
                                         {
@@ -367,11 +378,13 @@ impl ClipboardWindow {
                             .cloned()
                             .collect();
                         if filtered.is_empty() {
-                            widgets::empty_state(
-                                ui,
-                                "No snippets yet. Pin a clipboard item or click New snippet.",
-                                |_| {},
-                            );
+                            let msg = if q.is_empty() {
+                                "No snippets yet. Pin a clipboard item or click New snippet."
+                                    .to_owned()
+                            } else {
+                                format!("No matches for \"{}\".", self.search.trim())
+                            };
+                            widgets::empty_state(ui, &msg, |_| {});
                             return;
                         }
                         self.selected_idx = self.selected_idx.min(filtered.len() - 1);
@@ -406,16 +419,19 @@ impl ClipboardWindow {
                                         } else {
                                             Button::secondary("Paste").small()
                                         };
-                                        if ui.add(paste_btn).clicked() {
+                                        if a11y::for_what(ui.add(paste_btn), &snip.name).clicked() {
                                             action_to_emit = Some(ClipboardAction::PasteSnippet {
                                                 id: snip.id.clone(),
                                             });
                                         }
-                                        if widgets::icon_button(
-                                            ui,
-                                            vino_ui::ButtonKind::Ghost,
-                                            Icon::Edit,
-                                            "Edit snippet",
+                                        if a11y::for_what(
+                                            widgets::icon_button(
+                                                ui,
+                                                vino_ui::ButtonKind::Ghost,
+                                                Icon::Edit,
+                                                "Edit snippet",
+                                            ),
+                                            &snip.name,
                                         )
                                         .clicked()
                                         {
@@ -427,11 +443,14 @@ impl ClipboardWindow {
                                                 body: snip.body.clone(),
                                             });
                                         }
-                                        if widgets::icon_button(
-                                            ui,
-                                            vino_ui::ButtonKind::Ghost,
-                                            Icon::Trash,
-                                            "Delete snippet",
+                                        if a11y::for_what(
+                                            widgets::icon_button(
+                                                ui,
+                                                vino_ui::ButtonKind::Ghost,
+                                                Icon::Trash,
+                                                "Delete snippet",
+                                            ),
+                                            &snip.name,
                                         )
                                         .clicked()
                                         {

@@ -218,7 +218,7 @@ impl AiBubbleApp {
                 i.viewport().close_requested(),
             )
         });
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
 
         if st.should_close || esc || close_requested {
             drop(st);
@@ -317,6 +317,7 @@ impl AiBubbleApp {
         }
 
         if lang_changed {
+            self.copied_feedback = false;
             st.selected_lang_idx = lang_idx;
             if let Some((code, _)) = st.languages.get(lang_idx) {
                 new_lang = Some(code.clone());
@@ -360,12 +361,15 @@ impl AiBubbleApp {
                                 }
                                 if !st.body.is_empty() {
                                     let mut text = st.body.clone();
-                                    ui.add(
+                                    let resp = ui.add(
                                         egui::TextEdit::multiline(&mut text)
                                             .frame(egui::Frame::NONE)
                                             .desired_width(f32::INFINITY)
                                             .interactive(false),
                                     );
+                                    ui.ctx().accesskit_node_builder(resp.id, |b| {
+                                        b.set_label("AI response");
+                                    });
                                 } else if !st.busy && st.warning.is_none() {
                                     widgets::small(ui, "No output returned.");
                                 }

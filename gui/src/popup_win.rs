@@ -349,8 +349,12 @@ impl PopupApp {
         let row1_end = st.visible_row1_count();
         let has_overflow = st.buttons.len() > row1_end;
         let show_row2 = has_overflow && (st.overflow_mode == "wrap" || st.expanded);
+        let overflow_slot =
+            has_overflow && !show_row2 && matches!(st.overflow_mode.as_str(), "cap" | "expand");
         let total = if show_row2 {
             st.buttons.len()
+        } else if overflow_slot {
+            row1_end + 1
         } else {
             row1_end
         };
@@ -391,10 +395,19 @@ impl PopupApp {
         if enter
             && let Some(idx) = st.selected
             && idx < total
-            && let Some(btn) = st.buttons.get(idx)
         {
-            invoked = Some((btn.id.clone(), shift_held));
-            hide_now = true;
+            if overflow_slot && idx == row1_end {
+                if st.overflow_mode == "cap" {
+                    open_order = true;
+                    hide_now = true;
+                } else if st.overflow_mode == "expand" {
+                    st.expanded = !st.expanded;
+                    st.dirty_viewport = true;
+                }
+            } else if let Some(btn) = st.buttons.get(idx) {
+                invoked = Some((btn.id.clone(), shift_held));
+                hide_now = true;
+            }
         }
 
         let button_size = st.button_size;
@@ -435,26 +448,42 @@ impl PopupApp {
                         }
                         if has_overflow {
                             let hidden = buttons.len() - row1_end;
+                            let overflow_selected = overflow_slot && selected == Some(row1_end);
                             if overflow_mode == "cap" {
-                                if ui
+                                let resp = ui
                                     .add(vino_ui::Button::secondary(format!("+{hidden}")).small())
-                                    .on_hover_text("Customize popup button order")
-                                    .clicked()
-                                {
+                                    .on_hover_text("Customize popup button order");
+                                if overflow_selected {
+                                    ui.painter().rect_stroke(
+                                        resp.rect,
+                                        theme::shape::MEDIUM,
+                                        egui::Stroke::new(1.5, p.accent),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+                                if resp.clicked() {
                                     open_order = true;
                                     hide_now = true;
                                 }
-                            } else if overflow_mode == "expand"
-                                && vino_ui::widgets::icon_button(
+                            } else if overflow_mode == "expand" {
+                                let resp = vino_ui::widgets::icon_button(
                                     ui,
                                     vino_ui::ButtonKind::Ghost,
                                     Icon::ChevronDown,
                                     "More actions",
-                                )
-                                .clicked()
-                            {
-                                st.expanded = !st.expanded;
-                                st.dirty_viewport = true;
+                                );
+                                if overflow_selected {
+                                    ui.painter().rect_stroke(
+                                        resp.rect,
+                                        theme::shape::MEDIUM,
+                                        egui::Stroke::new(1.5, p.accent),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+                                if resp.clicked() {
+                                    st.expanded = !st.expanded;
+                                    st.dirty_viewport = true;
+                                }
                             }
                         }
                     });
@@ -736,6 +765,7 @@ fn draw_popup_button(
     } else {
         spec.tooltip.as_str()
     };
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
     resp.on_hover_text(tip).clicked()
 }
 

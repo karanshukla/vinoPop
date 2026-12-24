@@ -1220,13 +1220,16 @@ impl SettingsWindow {
             if let Some(ref text) = output {
                 widgets::group_section(ui, |ui| {
                     let mut preview = text.clone();
-                    ui.add(
+                    let resp = ui.add(
                         egui::TextEdit::multiline(&mut preview)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)
                             .desired_rows(10)
                             .interactive(false),
                     );
+                    ui.ctx().accesskit_node_builder(resp.id, |b| {
+                        b.set_label("System check output");
+                    });
                 });
             }
         });

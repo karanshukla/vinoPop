@@ -118,13 +118,16 @@ impl ConfirmRunApp {
                 egui::ScrollArea::vertical()
                     .max_height((ui.available_height() - 52.0).max(60.0))
                     .show(ui, |ui| {
-                        ui.add(
+                        let resp = ui.add(
                             egui::TextEdit::multiline(&mut self.command)
                                 .font(egui::TextStyle::Monospace)
                                 .desired_width(f32::INFINITY)
                                 .desired_rows(5)
                                 .interactive(self.editing),
                         );
+                        ui.ctx().accesskit_node_builder(resp.id, |b| {
+                            b.set_label("Command to run");
+                        });
                     });
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
@@ -645,6 +648,13 @@ impl OcrSelectApp {
             .frame(egui::Frame::NONE.fill(egui::Color32::BLACK))
             .show(ui, |ui| {
                 let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::drag());
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Image,
+                        true,
+                        "Screen capture region selector",
+                    )
+                });
                 let painter = ui.painter();
                 if let Some(ref tex) = self.texture {
                     painter.image(
@@ -709,7 +719,7 @@ impl OcrSelectApp {
                         }
                     }
                 } else {
-                    let hint = "Drag to capture text · Enter for full screen · Esc to cancel";
+                    let hint = "Drag or Arrow keys to select · Shift+Arrows to resize · Enter to capture · Esc to cancel";
                     let galley = painter.layout_no_wrap(
                         hint.to_owned(),
                         egui::FontId::proportional(13.0),
@@ -874,9 +884,10 @@ impl AskPlaceholdersApp {
         self.chrome.sync_on_focus(&ctx);
         let p = theme::palette(&ctx);
 
-        let (esc, enter) = ctx.input(|i| {
+        let (esc, ctrl_enter, enter) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::Enter) && (i.modifiers.ctrl || i.modifiers.command),
                 i.key_pressed(egui::Key::Enter),
             )
         });
@@ -884,7 +895,7 @@ impl AskPlaceholdersApp {
             self.finish(&ctx, true);
             return;
         }
-        if enter && !self.fields.is_empty() {
+        if ctrl_enter && !self.fields.is_empty() {
             self.finish(&ctx, false);
             return;
         }
@@ -910,23 +921,36 @@ impl AskPlaceholdersApp {
                     .inner_margin(egui::Margin::same(18)),
             )
             .show(ui, |ui| {
-                widgets::group(ui, |ui| {
-                    for (field, value) in &mut self.fields {
-                        let label = &field.label;
-                        Row::new(label).show(ui, |ui, named| {
-                            if field.options.is_empty() {
-                                named(ui.add(widgets::field(value, label, 240.0)));
-                                return;
-                            }
-                            let labels: Vec<&str> =
-                                field.options.iter().map(String::as_str).collect();
-                            let mut idx = labels.iter().position(|o| o == value).unwrap_or(0);
-                            if named(combo_list(ui, label, &mut idx, &labels, 240.0)).changed() {
-                                *value = field.options[idx].clone();
+                let field_count = self.fields.len();
+                egui::ScrollArea::vertical()
+                    .max_height((ui.available_height() - 52.0).max(80.0))
+                    .show(ui, |ui| {
+                        widgets::group(ui, |ui| {
+                            for (i, (field, value)) in self.fields.iter_mut().enumerate() {
+                                let is_last = i + 1 == field_count;
+                                let label = &field.label;
+                                Row::new(label).show(ui, |ui, named| {
+                                    if field.options.is_empty() {
+                                        let resp =
+                                            named(ui.add(widgets::field(value, label, 240.0)));
+                                        if is_last && enter && resp.lost_focus() {
+                                            submit_now = true;
+                                        }
+                                        return;
+                                    }
+                                    let labels: Vec<&str> =
+                                        field.options.iter().map(String::as_str).collect();
+                                    let mut idx =
+                                        labels.iter().position(|o| o == value).unwrap_or(0);
+                                    if named(combo_list(ui, label, &mut idx, &labels, 240.0))
+                                        .changed()
+                                    {
+                                        *value = field.options[idx].clone();
+                                    }
+                                });
                             }
                         });
-                    }
-                });
+                    });
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

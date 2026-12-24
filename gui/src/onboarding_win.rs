@@ -125,7 +125,7 @@ impl OnboardingWindow {
                 });
             });
 
-        if finish || esc {
+        if finish {
             self.store.set_bool("ai_prefetch_model", self.download_ai);
             self.store.set_bool("ai_prefetch_asked", true);
             self.store
@@ -141,6 +141,8 @@ impl OnboardingWindow {
                 let _ = writeln!(out, "{line}");
                 let _ = out.flush();
             }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if esc {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
