@@ -61,6 +61,8 @@ def fake_vinospeak(monkeypatch):
     monkeypatch.setattr(tts, "_idle_minutes", lambda: 5.0)
     monkeypatch.setattr(tts, "_schedule_unload", lambda: None)
     monkeypatch.setattr(tts, "_synth", None)
+    monkeypatch.setattr(tts, "_loaded_for", None)
+    monkeypatch.setattr(tts.devices, "forced", lambda: None)
     monkeypatch.setattr(tts, "_speech", None)
     yield
 
@@ -88,6 +90,19 @@ def test_reloads_when_explicit_device_changes(monkeypatch):
     tts.speak("Again.")
     assert tts.device() == "CPU"
     assert _Synth.made == ["NPU", "CPU"]
+
+    current[0] = "auto"
+    tts.speak("Back to auto.")
+    assert _Synth.made == ["NPU", "CPU", "NPU"]
+
+
+def test_a_forced_device_that_fell_back_is_not_reloaded_every_read(monkeypatch):
+    monkeypatch.setattr(tts.devices, "forced", lambda: "NPU")
+    _Synth.refuse = {"NPU"}
+    tts.speak("Hello there.")
+    tts.speak("Again.")
+    assert _Synth.made.count("GPU") == 1
+    assert tts.device() == "GPU"
 
 
 def test_a_new_read_cuts_off_the_one_still_playing():

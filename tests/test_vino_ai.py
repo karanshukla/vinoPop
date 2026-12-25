@@ -133,6 +133,7 @@ def _llm_state(monkeypatch, tmp_path):
     openvino import for the fingerprint."""
     monkeypatch.setattr(llm, "_pipe", None)
     monkeypatch.setattr(llm, "_pipe_key", None)
+    monkeypatch.setattr(llm, "_loaded_for", None)
     monkeypatch.setattr(llm, "_late", {})
     monkeypatch.setattr(llm, "_inflight", set())
     monkeypatch.setattr(llm, "_schedule_unload", lambda: None)
@@ -1253,6 +1254,20 @@ def test_llm_reloads_when_explicit_device_changes(loader):
     assert llm.device() == "CPU"
     assert tried == ["NPU", "CPU"]
 
+    current[0] = "auto"
+    assert llm.run("explain", "hi").text == "NPU answer."
+    assert tried == ["NPU", "CPU", "NPU"]
+
+
+def test_a_forced_npu_that_fell_back_keeps_the_working_pipeline(loader):
+    """An NPU stuck or still compiling must not reload the GPU's model on every run."""
+    tried, _ = _answers(loader, {"GPU": _DevicePipe("GPU answer.", 3)})
+    loader.setattr(llm.devices, "forced", lambda: "NPU")
+    loader.setattr(llm.npu_canary, "stuck", lambda: True)
+    assert llm.run("explain", "hi").text == "GPU answer."
+    assert llm.run("explain", "hi").text == "GPU answer."
+    assert tried == ["GPU"]
+
 
 def test_ocr_reloads_when_explicit_device_changes(monkeypatch, tmp_path):
     from vino_ai import ocr
@@ -1274,6 +1289,7 @@ def test_ocr_reloads_when_explicit_device_changes(monkeypatch, tmp_path):
     monkeypatch.setattr(ocr, "_CACHE", tmp_path / "ocr-cache")
     monkeypatch.setattr(ocr, "_engine", None)
     monkeypatch.setattr(ocr, "_device", None)
+    monkeypatch.setattr(ocr, "_loaded_for", None)
     monkeypatch.setattr(ocr, "_broken", set())
     monkeypatch.setattr(ocr, "_patch_device", loaded.append)
     monkeypatch.setattr(ocr.telemetry, "prepare", lambda: None)
