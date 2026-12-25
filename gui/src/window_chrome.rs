@@ -3,6 +3,8 @@
 use vino_ui::eframe::{self, egui, egui_glow};
 use vino_ui::{theme, window};
 
+use crate::state::SYSTEM_COLORS;
+
 /// Shared focus/theme/text-scale state held by standard desktop windows.
 pub struct ChromeState {
     pub app_title_bar: bool,
@@ -23,7 +25,7 @@ impl ChromeState {
         }
     }
 
-    /// Apply configured theme (`"dark"`, `"light"`, or `"system"`).
+    /// Apply [`crate::state::SettingsStore::theme_pref`].
     pub fn apply_theme(&mut self, ctx: &egui::Context, pref: &str) {
         self.theme_override = pref.to_owned();
         apply_theme_pref(ctx, pref);
@@ -52,6 +54,7 @@ impl ChromeState {
 }
 
 pub fn apply_theme_pref(ctx: &egui::Context, pref: &str) {
+    theme::use_system_colours(ctx, pref == SYSTEM_COLORS);
     match pref {
         "dark" => {
             ctx.set_theme(egui::Theme::Dark);

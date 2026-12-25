@@ -17,8 +17,8 @@ use vino_ui::widgets::{self, Button, ChipKind, Column, Dialog, Row, Slider, Text
 use vino_ui::{App as VinoApp, logo, theme, update, window};
 
 use crate::state::{
-    self, APP_ID, SettingsStore, autostart_exec, autostart_file_path, data_dir, dir_size_bytes,
-    format_bytes, launcher_argv, log_file_path, open_with_xdg, trigger_daemon,
+    self, APP_ID, SYSTEM_COLORS, SettingsStore, autostart_exec, autostart_file_path, data_dir,
+    dir_size_bytes, format_bytes, launcher_argv, log_file_path, open_with_xdg, trigger_daemon,
 };
 use crate::window_chrome::{ChromeState, combo_list, install_theme, standard_options};
 
@@ -148,7 +148,7 @@ fn make_updater() -> update::Updater {
 
 impl SettingsWindow {
     pub fn new(page: Option<SettingsPage>, store: SettingsStore) -> Self {
-        let theme_pref = store.get_str("theme", "dark");
+        let theme_pref = store.theme_pref();
         let autostart = autostart_file_path().is_file();
         let models_bytes = dir_size_bytes(&data_dir().join("models"));
         let models_size_label = if models_bytes == 0 {
@@ -691,8 +691,8 @@ impl SettingsWindow {
                                 &[(0, "Dark"), (1, "Light"), (2, "System")],
                             ) {
                                 let chosen = themes[idx];
-                                self.store.set_str("theme", chosen);
-                                self.chrome.apply_theme(&ctx, chosen);
+                                self.store.set_theme(chosen);
+                                self.chrome.apply_theme(&ctx, &self.store.theme_pref());
                                 self.save_and_notify();
                             }
                         });
@@ -734,9 +734,20 @@ impl SettingsWindow {
                             }
                         });
                 });
-                let mut system = self.store.system_title_bar();
-                if window::title_bar_group(ui, &mut system, &mut self.chrome.app_title_bar) {
-                    self.store.set_bool("system_title_bar", system);
+                let mut title_bar = self.store.system_title_bar();
+                let had_colors = self.store.theme_pref() == SYSTEM_COLORS;
+                let mut colors = had_colors;
+                if window::desktop_group(
+                    ui,
+                    &mut title_bar,
+                    &mut self.chrome.app_title_bar,
+                    &mut colors,
+                ) {
+                    self.store.set_bool("system_title_bar", title_bar);
+                    if colors != had_colors {
+                        self.store.set_system_colors(colors);
+                        self.chrome.apply_theme(&ctx, &self.store.theme_pref());
+                    }
                     self.save_and_notify();
                 }
             }
@@ -1331,7 +1342,7 @@ impl eframe::App for SettingsWindow {
 
 pub fn run(page: Option<&str>) -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let parsed_page = page.and_then(SettingsPage::parse);
     let options = standard_options(APP_ID, [920.0, 660.0], [360.0, 340.0], app_title_bar);

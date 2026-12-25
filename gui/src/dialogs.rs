@@ -176,7 +176,7 @@ impl eframe::App for ConfirmRunApp {
 
 pub fn run_confirm_run() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
     let cmd = serde_json::from_str::<ConfirmRunInput>(&buf)
@@ -343,7 +343,7 @@ impl eframe::App for PinSnippetApp {
 
 pub fn run_pin_snippet() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
     let input = serde_json::from_str::<PinSnippetInput>(&buf).unwrap_or(PinSnippetInput {
@@ -987,7 +987,7 @@ impl eframe::App for AskPlaceholdersApp {
 
 pub fn run_ask_placeholders() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
     let input = match serde_json::from_str::<AskPlaceholdersInput>(&buf) {

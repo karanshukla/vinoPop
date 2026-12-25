@@ -640,6 +640,34 @@ fn tile_accent_for(icon: &str, dark: bool, p: &theme::Palette) -> egui::Color32 
     }
 }
 
+/// WCAG's for a glyph that carries meaning, and for text.
+const ICON_CONTRAST: f32 = 3.0;
+const TEXT_CONTRAST: f32 = 4.5;
+
+/// `color`, moved toward `text` only as far as `ratio` needs on `ground`: a
+/// tile lies on the desktop's own colours when the user asks for them.
+fn readable_on(
+    color: egui::Color32,
+    ground: egui::Color32,
+    text: egui::Color32,
+    ratio: f32,
+) -> egui::Color32 {
+    (0..=20u8)
+        .map(|step| color.lerp_to_gamma(text, f32::from(step) / 20.0))
+        .find(|c| contrast(*c, ground) >= ratio)
+        .unwrap_or(text)
+}
+
+/// WCAG 2.x contrast.
+fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+    let light = |color: egui::Color32| {
+        let [r, g, b, _] = egui::Rgba::from(color).to_array();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (light(a), light(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 fn draw_popup_button(
     ui: &mut egui::Ui,
     spec: &PopupButtonSpec,
@@ -733,10 +761,17 @@ fn draw_popup_button(
         ),
         egui::vec2(icon_size, icon_size),
     );
-    let fg = if color_tiles { accent } else { p.text };
+    let ground = p.surface.blend(bg);
+    let readable = |ratio| {
+        if color_tiles {
+            readable_on(accent, ground, p.text, ratio)
+        } else {
+            p.text
+        }
+    };
     match glyph {
         crate::state::ActionGlyph::Icon(icon) => {
-            icons::paint(ui.painter(), icon_rect, icon, fg);
+            icons::paint(ui.painter(), icon_rect, icon, readable(ICON_CONTRAST));
         }
         crate::state::ActionGlyph::Badge(code) => {
             let font_size = if code.len() >= 3 {
@@ -749,7 +784,7 @@ fn draw_popup_button(
                 egui::Align2::CENTER_CENTER,
                 code,
                 egui::FontId::new(font_size, theme::semibold()),
-                fg,
+                readable(TEXT_CONTRAST),
             );
         }
     }
@@ -787,7 +822,7 @@ const EDGE_MARGIN: f32 = 8.0;
 
 pub fn run(serve: bool) -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
 
     // Decided before any thread starts: falling back to XWayland means
     // clearing WAYLAND_DISPLAY, which winit reads to pick its backend.

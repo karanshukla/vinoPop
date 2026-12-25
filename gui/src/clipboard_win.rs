@@ -591,7 +591,7 @@ impl eframe::App for ClipboardWindow {
 
 pub fn run() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
     let payload: ClipboardPayload = serde_json::from_str(&buf).unwrap_or_default();

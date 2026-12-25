@@ -251,7 +251,7 @@ pub struct PluginManagerWindow {
 
 impl PluginManagerWindow {
     pub fn new(tab: Option<PluginTab>, store: SettingsStore) -> Self {
-        let theme_pref = store.get_str("theme", "dark");
+        let theme_pref = store.theme_pref();
         let mut win = Self {
             tab: tab.unwrap_or(PluginTab::Available),
             store,
@@ -1247,7 +1247,7 @@ fn slugify(s: &str) -> String {
 
 pub fn run(tab: Option<&str>) -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let parsed_tab = tab.and_then(PluginTab::parse);
     let options = standard_options(APP_ID, [860.0, 640.0], [360.0, 340.0], app_title_bar);

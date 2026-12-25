@@ -164,6 +164,23 @@ mod tests {
     }
 
     #[test]
+    fn system_colors_and_the_theme_never_disagree() {
+        let (_dir, mut store) = temp_store();
+        assert_eq!(store.theme_pref(), "dark");
+        store.set_system_colors(true);
+        assert_eq!(store.get_str("theme", ""), "system");
+        assert_eq!(store.theme_pref(), crate::state::SYSTEM_COLORS);
+        store.set_theme("light");
+        assert_eq!(store.theme_pref(), "light");
+        store.set_theme("system");
+        assert_eq!(
+            store.theme_pref(),
+            "system",
+            "a pinned theme turned them off"
+        );
+    }
+
+    #[test]
     fn plugins_window_renders_all_tabs() {
         let (_dir, store) = temp_store();
         for tab in PluginTab::ALL {

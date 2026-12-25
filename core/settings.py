@@ -79,6 +79,7 @@ DEFAULTS: dict[str, Any] = {
     "popup_anchor_to_selection": True,
     "show_welcome_dialog": True,
     "system_title_bar": False,
+    "system_colors": False,
 }
 
 

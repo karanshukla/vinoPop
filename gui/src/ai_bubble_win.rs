@@ -426,7 +426,7 @@ impl eframe::App for AiBubbleApp {
 
 pub fn run() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let state = Arc::new(Mutex::new(BubbleState::default()));
 
     // Read the first init line synchronously if available so we know initial position & title.

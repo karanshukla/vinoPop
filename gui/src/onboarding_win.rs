@@ -28,7 +28,7 @@ pub struct OnboardingWindow {
 
 impl OnboardingWindow {
     pub fn new(store: SettingsStore) -> Self {
-        let theme_pref = store.get_str("theme", "dark");
+        let theme_pref = store.theme_pref();
         let download_ai = store.get_bool("ai_prefetch_model", false);
         Self {
             store,
@@ -164,7 +164,7 @@ impl eframe::App for OnboardingWindow {
 
 pub fn run() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let options = standard_options(APP_ID, [640.0, 480.0], [360.0, 320.0], app_title_bar);
     match eframe::run_native(

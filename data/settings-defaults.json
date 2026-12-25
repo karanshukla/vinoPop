@@ -44,6 +44,7 @@
   "snippet_shell_enabled": false,
   "snippet_triggers_enabled": false,
   "snippet_variables": {},
+  "system_colors": false,
   "system_title_bar": false,
   "terminal_confirm_run": true,
   "terminal_keep_open": true,
