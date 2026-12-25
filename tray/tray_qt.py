@@ -207,7 +207,7 @@ class TrayQt:
         self._menu.addSeparator()
         a = self._menu.addAction(_icon("restart"), "Restart vinoPop")
         a.triggered.connect(lambda: self._emit("restart", None))
-        a = self._menu.addAction(_icon("quit"), "Quit vinoPop")
+        a = self._menu.addAction(_icon("quit"), "Quit")
         a.triggered.connect(lambda: self._emit("quit", None))
 
     def _emit(self, event: str, value: object) -> None:
