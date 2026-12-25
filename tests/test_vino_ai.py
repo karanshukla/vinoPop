@@ -1186,7 +1186,7 @@ def test_npu_answer_of_invisible_tokens_reruns_on_the_next_device(loader):
     assert tried == ["NPU", "GPU"] and llm.device() == "GPU"
     assert tokens == ["The"], "the rerun must not stream after the NPU's word"
     assert any("rerunning on GPU" in m for m in seen)
-    assert notes and "--doctor" in notes[-1][-1]
+    assert notes and "vinopop doctor" in notes[-1][-1]
     model = models.llm_model()
     record = llm.failures.blocking("NPU", llm.failures.fingerprint(model.key, model.revision))
     assert record and "decoded to text" in record["error"]

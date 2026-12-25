@@ -904,7 +904,7 @@ def _give_up_on_device(
 
     notify(
         f"AI is not on the {dev}",
-        f"{msg} Run vinopop --doctor for the fix.",
+        f"{msg} Run vinopop doctor for the fix.",
         timeout_ms=None,
         transient=False,
     )

@@ -45,7 +45,7 @@ def _log_npu_notes() -> None:
     from . import ovfetch
 
     for warning in ovfetch.warnings(ov.__version__):
-        log.warning("[vino_ai] %s (see `vinopop --doctor`)", warning)
+        log.warning("[vino_ai] %s (see `vinopop doctor`)", warning)
 
 
 @functools.lru_cache(maxsize=1)

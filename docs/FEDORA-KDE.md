@@ -46,7 +46,7 @@ rpm -ql ydotool | grep '\.service$'
 
 Enable the `ydotoold` systemd unit (`systemctl --user enable --now ydotoold`). vinoPop checks `$YDOTOOL_SOCKET`, `$XDG_RUNTIME_DIR/.ydotool_socket`, and `/tmp/.ydotool_socket`. Because `ydotool` sends physical keycodes, it maps through your first configured KDE keyboard layout. (`wtype` does not work on KWin.)
 
-Check `vinopop --doctor` (`key injection`) to verify the active method.
+Check `vinopop doctor` (`key injection`) to verify the active method.
 
 ### Modifier + double-click
 
@@ -56,7 +56,7 @@ Enable in Settings and add your user to the `input` group:
 sudo usermod -aG input "$USER"   # log out and back in
 ```
 
-This monitors `/dev/input` devices, including hotplugged Bluetooth devices and `keyd` virtual keyboards. Check `input devices` in `vinopop --doctor` to verify access.
+This monitors `/dev/input` devices, including hotplugged Bluetooth devices and `keyd` virtual keyboards. Check `input devices` in `vinopop doctor` to verify access.
 
 ## Run
 

@@ -75,7 +75,7 @@ pub fn autostart_file_path() -> PathBuf {
     }
 }
 
-/// Find the `vinopop` CLI launcher so the GUI can signal the running daemon or run `--doctor`.
+/// Find the `vinopop` CLI launcher so the GUI can signal the running daemon or run `doctor`.
 pub fn vinopop_bin() -> String {
     if let Ok(p) = std::env::var("VINOPOP_BIN")
         && !p.trim().is_empty()

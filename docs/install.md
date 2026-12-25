@@ -71,5 +71,5 @@ After pressing `Shift+Super+O`:
 - Install `qrencode` for the QR code plugin.
 - On Debian and Ubuntu, pass `--break-system-packages` to `pip --user` or use a `--system-site-packages` venv.
 - Run `./vinopop` from a checkout without installing; `pkill -x vinopop` stops it.
-- Run `vinopop --doctor` (or `--doctor --json`) to check AI packages, OpenVINO devices, and model integrity.
+- Run `vinopop doctor` (or `doctor --json`) to check AI packages, OpenVINO devices, and model integrity.
 - Existing LinuxPop config, cache, and data directories are migrated to `vinopop` on first startup.

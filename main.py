@@ -13,8 +13,13 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-# `--doctor` (over SSH, or with a broken display) and `--trigger` (a D-Bus
+# `doctor` (over SSH, or with a broken display) and `--trigger` (a D-Bus
 # poke at the running daemon) exit before GTK is imported.
+if __name__ == "__main__" and sys.argv[1:2] == ["doctor"]:
+    from vino_ai import doctor
+
+    sys.exit(doctor.cli(sys.argv[2:]))
+
 if __name__ == "__main__" and "--doctor" in sys.argv[1:]:
     from vino_ai import doctor
 
@@ -909,7 +914,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="vinopop",
         description="Floating action bar for selected text.",
-        epilog="vinopop settings lists and changes the settings from a terminal.",
+        epilog=(
+            "vinopop doctor [--json] checks offline AI, device, and desktop setup. "
+            "vinopop settings lists and changes the settings from a terminal."
+        ),
     )
     p.add_argument("--version", action="version", version=f"vinopop {__version__}")
     p.add_argument("--no-tray", action="store_true", help="Run without the system tray icon")
@@ -925,9 +933,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--doctor",
         action="store_true",
-        help="Check offline AI, device, and desktop setup, then exit",
+        help="Same as vinopop doctor",
     )
-    p.add_argument("--json", action="store_true", help="Output --doctor results as JSON")
+    p.add_argument("--json", action="store_true", help="Output doctor results as JSON")
     p.add_argument(
         "--trigger",
         choices=(
