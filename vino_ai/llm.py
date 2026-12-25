@@ -96,6 +96,7 @@ _lock = threading.Lock()
 _pipe = None
 PipeKey = tuple[str, str]  # (model key, device)
 _pipe_key: PipeKey | None = None
+_loaded_for: str | None = None  # devices.forced() at the last load; None is auto
 _late: dict[str, tuple[object, PipeKey]] = {}  # compiled after their timeout, by device
 _inflight: set[str] = set()  # devices whose abandoned compile still runs
 _state_lock = threading.Lock()  # guards _late and _inflight
@@ -253,9 +254,17 @@ def _prune_after_load(key: str) -> None:
 
 
 def _load(on_status: Callable[[str], None], excluded: frozenset[str] = frozenset()):
-    global _pipe, _pipe_key, _told_stuck
+    global _pipe, _pipe_key, _told_stuck, _loaded_for
     model = models.llm_model()
     order = [d for d in devices.candidates(devices.LLM_ORDER) if d not in excluded]
+    forced = devices.forced()
+    # Only when the setting changes: a forced device that fell back must not
+    # throw away the working pipeline on every run.
+    if forced != _loaded_for:
+        _loaded_for = forced
+        if _pipe is not None and _pipe_key and [_pipe_key[1]] != order[:1]:
+            log.info("[vino_ai] AI device set to %s, reloading the LLM", forced or "auto")
+            _drop_pipe()
     _adopt_late(model.key, order)
     if _pipe is not None and _pipe_key and _pipe_key[0] == model.key:
         return _pipe
@@ -270,7 +279,6 @@ def _load(on_status: Callable[[str], None], excluded: frozenset[str] = frozenset
     errors = []
     timeout = _load_timeout()
     fp = failures.fingerprint(model.key, model.revision)
-    forced = devices.forced()
     for dev in order:
         skip = _skip_reason(dev, fp, forced, on_status)
         if skip is not None:

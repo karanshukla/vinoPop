@@ -13,6 +13,8 @@ import pytest
 from vino_ai import tts
 
 _uncached_unstubbed_player = tts.player.__wrapped__
+_unstubbed_candidates = tts.devices.candidates
+_unstubbed_forced = tts.devices.forced
 
 
 class _Speech:
@@ -59,6 +61,8 @@ def fake_vinospeak(monkeypatch):
     monkeypatch.setattr(tts, "_idle_minutes", lambda: 5.0)
     monkeypatch.setattr(tts, "_schedule_unload", lambda: None)
     monkeypatch.setattr(tts, "_synth", None)
+    monkeypatch.setattr(tts, "_loaded_for", None)
+    monkeypatch.setattr(tts.devices, "forced", lambda: None)
     monkeypatch.setattr(tts, "_speech", None)
     yield
 
@@ -68,6 +72,37 @@ def test_loads_once_on_the_npu_and_reuses_it():
     tts.speak("Again.")
     assert _Synth.made == ["NPU"]
     assert tts.device() == "NPU"
+
+
+def test_reloads_when_explicit_device_changes(monkeypatch):
+    current = ["auto"]
+    monkeypatch.setattr(tts.devices, "available_devices", lambda: ("CPU", "GPU", "NPU"))
+    monkeypatch.setattr(tts.devices, "_setting", lambda: current[0].upper())
+    monkeypatch.setattr(tts.devices, "_log_npu_notes", lambda: None)
+    monkeypatch.setattr(tts.devices, "candidates", _unstubbed_candidates)
+    monkeypatch.setattr(tts.devices, "forced", _unstubbed_forced)
+
+    tts.speak("Hello there.")
+    assert tts.device() == "NPU"
+    assert _Synth.made == ["NPU"]
+
+    current[0] = "CPU"
+    tts.speak("Again.")
+    assert tts.device() == "CPU"
+    assert _Synth.made == ["NPU", "CPU"]
+
+    current[0] = "auto"
+    tts.speak("Back to auto.")
+    assert _Synth.made == ["NPU", "CPU", "NPU"]
+
+
+def test_a_forced_device_that_fell_back_is_not_reloaded_every_read(monkeypatch):
+    monkeypatch.setattr(tts.devices, "forced", lambda: "NPU")
+    _Synth.refuse = {"NPU"}
+    tts.speak("Hello there.")
+    tts.speak("Again.")
+    assert _Synth.made.count("GPU") == 1
+    assert tts.device() == "GPU"
 
 
 def test_a_new_read_cuts_off_the_one_still_playing():
