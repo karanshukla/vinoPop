@@ -57,8 +57,15 @@ def _patch_device(dev: str) -> None:
 
 def _load():
     global _engine, _device
+    order = devices.candidates(devices.OCR_ORDER)
+    forced = devices.forced()
     if _engine is not None:
-        return _engine
+        if forced is not None and forced in order and forced not in _broken and _device != forced:
+            log.info("[vino_ai] OCR device changed to %s, reloading", forced)
+            _engine, _device = None, None
+            gc.collect()
+        else:
+            return _engine
     telemetry.prepare()
     from rapidocr import EngineType, RapidOCR
 
@@ -66,7 +73,7 @@ def _load():
     params = {f"{stage}.engine_type": EngineType.OPENVINO for stage in ("Det", "Cls", "Rec")}
     params["Global.log_level"] = "warning"
     errors = []
-    for dev in devices.candidates(devices.OCR_ORDER):
+    for dev in order:
         if dev in _broken:
             continue
         try:

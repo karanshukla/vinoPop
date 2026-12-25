@@ -256,6 +256,11 @@ def _load(on_status: Callable[[str], None], excluded: frozenset[str] = frozenset
     global _pipe, _pipe_key, _told_stuck
     model = models.llm_model()
     order = [d for d in devices.candidates(devices.LLM_ORDER) if d not in excluded]
+    forced = devices.forced()
+    if _pipe is not None and _pipe_key and _pipe_key[0] == model.key:
+        if forced is not None and forced in order and _pipe_key[1] != forced:
+            log.info("[vino_ai] LLM device changed to %s, reloading", forced)
+            _drop_pipe()
     _adopt_late(model.key, order)
     if _pipe is not None and _pipe_key and _pipe_key[0] == model.key:
         return _pipe
@@ -270,7 +275,6 @@ def _load(on_status: Callable[[str], None], excluded: frozenset[str] = frozenset
     errors = []
     timeout = _load_timeout()
     fp = failures.fingerprint(model.key, model.revision)
-    forced = devices.forced()
     for dev in order:
         skip = _skip_reason(dev, fp, forced, on_status)
         if skip is not None:

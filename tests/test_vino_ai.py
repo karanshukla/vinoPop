@@ -13,6 +13,8 @@ from vino_ai.ocr import _reading_order
 
 _unstubbed_npu_stuck = npu_canary.stuck
 _unstubbed_model_dir = models.model_dir
+_unstubbed_candidates = devices.candidates
+_unstubbed_forced = devices.forced
 
 
 def _box(x, y, w=40, h=10):
@@ -1225,3 +1227,66 @@ def test_npu_compiles_the_best_perf_generate_graph(tmp_path):
     assert npu["GENERATE_HINT"] == "BEST_PERF"
     assert npu["MAX_PROMPT_LEN"] == llm.MAX_PROMPT_LEN
     assert llm._pipeline_props("GPU", tmp_path) == {"CACHE_DIR": str(tmp_path)}
+
+
+def test_llm_reloads_when_explicit_device_changes(loader):
+    tried, _ = _answers(
+        loader,
+        {
+            "NPU": _DevicePipe("NPU answer.", 3),
+            "CPU": _DevicePipe("CPU answer.", 3),
+        },
+    )
+    current = ["auto"]
+    loader.setattr(devices, "available_devices", lambda: ("CPU", "GPU", "NPU"))
+    loader.setattr(devices, "_setting", lambda: current[0].upper())
+    loader.setattr(devices, "_log_npu_notes", lambda: None)
+    loader.setattr(llm.devices, "candidates", _unstubbed_candidates)
+    loader.setattr(llm.devices, "forced", _unstubbed_forced)
+
+    assert llm.run("explain", "hi").text == "NPU answer."
+    assert llm.device() == "NPU"
+    assert tried == ["NPU"]
+
+    current[0] = "CPU"
+    assert llm.run("explain", "hi").text == "CPU answer."
+    assert llm.device() == "CPU"
+    assert tried == ["NPU", "CPU"]
+
+
+def test_ocr_reloads_when_explicit_device_changes(monkeypatch, tmp_path):
+    from vino_ai import ocr
+
+    loaded: list[str] = []
+    current = ["auto"]
+
+    class _FakeEngineType:
+        OPENVINO = "openvino"
+
+    class _FakeRapidOCR:
+        def __init__(self, params=None):
+            self.params = params
+
+    mod = types.ModuleType("rapidocr")
+    mod.EngineType = _FakeEngineType
+    mod.RapidOCR = _FakeRapidOCR
+    monkeypatch.setitem(sys.modules, "rapidocr", mod)
+    monkeypatch.setattr(ocr, "_CACHE", tmp_path / "ocr-cache")
+    monkeypatch.setattr(ocr, "_engine", None)
+    monkeypatch.setattr(ocr, "_device", None)
+    monkeypatch.setattr(ocr, "_broken", set())
+    monkeypatch.setattr(ocr, "_patch_device", loaded.append)
+    monkeypatch.setattr(ocr.telemetry, "prepare", lambda: None)
+    monkeypatch.setattr(devices, "available_devices", lambda: ("CPU", "GPU", "NPU"))
+    monkeypatch.setattr(devices, "_setting", lambda: current[0].upper())
+    monkeypatch.setattr(devices, "candidates", _unstubbed_candidates)
+    monkeypatch.setattr(devices, "forced", _unstubbed_forced)
+
+    ocr._load()
+    assert ocr.device() == "CPU"
+    assert loaded == ["CPU"]
+
+    current[0] = "GPU"
+    ocr._load()
+    assert ocr.device() == "GPU"
+    assert loaded == ["CPU", "GPU"]

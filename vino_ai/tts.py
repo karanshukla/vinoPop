@@ -131,6 +131,16 @@ def speak(text: str) -> Any:
         raise ValueError("nothing to read")
     stop()
     with _lock:
+        forced = devices.forced()
+        if (
+            _synth is not None
+            and forced is not None
+            and device() != forced
+            and forced in devices.candidates(ORDER)
+        ):
+            log.info("[vino_ai] TTS device changed to %s, reloading", forced)
+            _synth = None
+            gc.collect()
         if _synth is None:
             _synth = _load()
         from vino_speak import Speech

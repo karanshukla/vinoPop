@@ -155,6 +155,44 @@ mod tests {
     }
 
     #[test]
+    fn advanced_device_control_picks_auto_npu_gpu_cpu() {
+        use vino_ui::eframe::egui::accesskit;
+        use vino_ui::egui_kittest::kittest::{NodeT, Queryable};
+
+        let (_dir, store) = temp_store();
+        let win = std::rc::Rc::new(std::cell::RefCell::new(SettingsWindow::new(
+            Some(SettingsPage::Advanced),
+            store,
+        )));
+        let shown = std::rc::Rc::clone(&win);
+        let mut harness = Harness::builder()
+            .with_size([920.0, 660.0])
+            .build_ui(move |ui| {
+                theme::install(ui.ctx());
+                shown.borrow_mut().show(ui);
+            });
+        harness.run_steps(2);
+
+        let auto = harness.get_by_role_and_label(accesskit::Role::RadioButton, "Auto");
+        assert_eq!(
+            auto.accesskit_node().toggled(),
+            Some(accesskit::Toggled::True)
+        );
+        for (label, expected) in [
+            ("NPU", "NPU"),
+            ("GPU", "GPU"),
+            ("CPU", "CPU"),
+            ("Auto", "auto"),
+        ] {
+            harness
+                .get_by_role_and_label(accesskit::Role::RadioButton, label)
+                .click();
+            harness.run_steps(2);
+            assert_eq!(win.borrow().store.get_str("ai_device", ""), expected);
+        }
+    }
+
+    #[test]
     fn the_system_title_bar_is_off_until_chosen_and_kept() {
         let (_dir, mut store) = temp_store();
         assert!(!store.system_title_bar());
