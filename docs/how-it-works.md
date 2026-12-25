@@ -29,11 +29,11 @@ Install AI dependencies into the Python environment running vinoPop (use `--brea
 pip install --user -r requirements-ai.txt
 ```
 
-The default model is **Gemma 4 E2B**; set `"ai_llm_model": "gemma-4-e4b"` in `settings.json` for Gemma 4 E4B. Set `"ai_device"` to `"NPU"`, `"GPU"`, or `"CPU"` to force a device. Before loading on the NPU, a short-lived subprocess probe checks for a wedged driver so the main process falls back cleanly to GPU and notifies you how to reload `intel_vpu`. If a device fills its whole token budget but almost none of it decodes to text (Gemma 4 on an NPU compiler older than OpenVINO 2026.3, [openvino#35222](https://github.com/openvinotoolkit/openvino/issues/35222)), vinoPop reruns the answer on the next device and skips the broken one until its driver, compiler, OpenVINO or model changes.
+The default model is **Gemma 4 E2B**; set `"ai_llm_model": "gemma-4-e4b"` in `settings.json` for Gemma 4 E4B. Set `"ai_device"` to `"NPU"`, `"GPU"`, or `"CPU"` to pick a device. It is tried first, then only the ones after it (NPU, GPU, CPU), so picking the CPU uses nothing else; OCR never uses the NPU, so picking it leaves OCR on its auto order. A fallback is logged with the reason. Before loading on the NPU, a short-lived subprocess probe checks for a wedged driver so the main process falls back cleanly to GPU and notifies you how to reload `intel_vpu`. If a device fills its whole token budget but almost none of it decodes to text (Gemma 4 on an NPU compiler older than OpenVINO 2026.3, [openvino#35222](https://github.com/openvinotoolkit/openvino/issues/35222)), vinoPop reruns the answer on the next device and skips the broken one until its driver, compiler, OpenVINO or model changes.
 
-### Diagnostics (`--doctor`)
+### Diagnostics (`doctor`)
 
-`vinopop --doctor` (or `--doctor --json`) reports installed AI packages, OpenVINO devices and fallback order, model digest integrity, [ovfetch](https://github.com/karanshukla/ovfetch) compatibility, NPU driver/compiler/device-node checks, OpenVINO telemetry block status, and key-injection support.
+`vinopop doctor` (or `doctor --json`; `--doctor` still works) reports installed AI packages, OpenVINO devices and fallback order, model digest integrity, [ovfetch](https://github.com/karanshukla/ovfetch) compatibility, NPU driver/compiler/device-node checks, OpenVINO telemetry block status, and key-injection support.
 
 ## Settings
 

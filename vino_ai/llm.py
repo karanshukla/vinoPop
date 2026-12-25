@@ -162,11 +162,13 @@ def _construct(cls, path, dev: str, props: dict, key: tuple[str, str], timeout: 
 
 def _adopt_late(model_key: str, order: list[str]) -> None:
     """Swap in the best pipeline that finished after its timeout, if it
-    beats the one in use; drop the rest so their memory goes back (pinned by
-    `tests/test_vino_ai.py::test_late_npu_beats_late_gpu_whatever_finishes_last`)."""
+    beats the one in use and is still in `order`; drop the rest so their
+    memory goes back (pinned by
+    `tests/test_vino_ai.py::test_late_npu_beats_late_gpu_whatever_finishes_last`,
+    `tests/test_vino_ai.py::test_a_late_pipeline_from_before_the_pick_is_not_adopted`)."""
     global _pipe, _pipe_key
     with _state_lock:
-        late = [entry for entry in _late.values() if entry[1][0] == model_key]
+        late = [e for e in _late.values() if e[1][0] == model_key and e[1][1] in order]
         _late.clear()
     if not late:
         return
@@ -302,8 +304,13 @@ def _load(on_status: Callable[[str], None], excluded: frozenset[str] = frozenset
         failures.forget(dev)
         if dev == "NPU":
             _told_stuck = False
+        note = devices.fallback_note("the model", devices.LLM_ORDER, dev, errors)
+        if note:
+            log.warning("[vino_ai] %s", note)
         if errors and _should_warn_fallback(errors[0]):
             _warn_fallback(dev, errors[0], on_status)
+        elif note:
+            on_status(note)
         _pipe, _pipe_key = pipe, (model.key, dev)
         _prune_after_load(key)
         return pipe
@@ -904,7 +911,7 @@ def _give_up_on_device(
 
     notify(
         f"AI is not on the {dev}",
-        f"{msg} Run vinopop --doctor for the fix.",
+        f"{msg} Run vinopop doctor for the fix.",
         timeout_ms=None,
         transient=False,
     )

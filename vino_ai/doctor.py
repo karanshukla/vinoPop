@@ -1,4 +1,4 @@
-"""`vinopop --doctor`: what the offline AI needs from this machine.
+"""`vinopop doctor`: what the offline AI needs from this machine.
 
 Modelled on vinowhisper-doctor. Reads, never changes anything, and needs
 no GTK, so it also works over SSH and in a bug report (`--json`). OpenVINO's
@@ -13,6 +13,7 @@ Every warn and FAIL row carries a fix.
 
 from __future__ import annotations
 
+import argparse
 import importlib
 import importlib.util
 import json
@@ -183,13 +184,28 @@ def _devices() -> list[Result]:
                 "pip install --user --force-reinstall -r requirements-ai.txt",
             )
         ]
-    llm = devices.candidates(devices.LLM_ORDER)
-    ocr = devices.candidates(devices.OCR_ORDER)
     return [
         Result(OK, "devices", ", ".join(found) or "none"),
-        Result(OK, "llm device order", " > ".join(llm)),
-        Result(OK, "ocr device order", " > ".join(ocr)),
+        _device_order("llm", "the model", devices.LLM_ORDER),
+        _device_order("ocr", "OCR", devices.OCR_ORDER),
     ]
+
+
+def _device_order(feature: str, what: str, order: tuple[str, ...]) -> Result:
+    """The devices `what` would try; a warn when the picked one isn't first."""
+    from . import devices
+
+    chain = devices.candidates(order)
+    label, tried = f"{feature} device order", " > ".join(chain)
+    note = devices.fallback_note(what, order, chain[0])
+    if note is None:
+        return Result(OK, label, tried)
+    return Result(
+        WARN,
+        label,
+        f"{tried} ({note})",
+        "install the picked device's driver, or set ai_device to auto (Settings, Offline AI)",
+    )
 
 
 _NOTE_STATUS = {True: OK, None: UNKNOWN, False: WARN}
@@ -597,6 +613,16 @@ def collect() -> list[Result]:
     results += _grouped("model", _models() + _tts_model())
     results += _grouped("input", _input())
     return results
+
+
+def cli(argv: list[str]) -> int:
+    """`vinopop doctor [--json]`, the arguments after `doctor`."""
+    parser = argparse.ArgumentParser(
+        prog="vinopop doctor",
+        description="Check offline AI, device, and desktop setup.",
+    )
+    parser.add_argument("--json", action="store_true", help="print the checks as JSON")
+    return main(as_json=parser.parse_args(argv).json)
 
 
 def main(as_json: bool = False) -> int:

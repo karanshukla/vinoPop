@@ -162,6 +162,31 @@ def test_a_tampered_frontend_changes_nothing(tmp_path, env):
     assert not (Path(env["HOME"]) / ".local/share/vinopop").exists()
 
 
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+@pytest.mark.parametrize("piped", [False, True], ids=["file", "piped"])
+def test_help_lists_the_options_and_changes_nothing(tmp_path, env, flag, piped):
+    stubs = tmp_path / "stubs"
+    fetched = tmp_path / "fetched"
+    (stubs / "curl").write_text(f'#!/bin/sh\ntouch "{fetched}"\nexit 1\n')
+    (stubs / "curl").chmod(0o755)
+    # Help comes before the root check.
+    (stubs / "id").write_text("#!/bin/sh\necho 0\n")
+    (stubs / "id").chmod(0o755)
+    args = ["bash", "-s", "--"] if piped else ["bash", str(REPO / "get.sh")]
+    result = subprocess.run(
+        [*args, "--uninstall", "--bogus", flag],
+        input=(REPO / "get.sh").read_text() if piped else "",
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    for option in ("vN.N.N", "--with-ai", "--uninstall", "--purge", "--help"):
+        assert option in result.stdout
+    assert not fetched.exists()
+    assert list(Path(env["HOME"]).iterdir()) == []
+
+
 def test_a_malformed_tag_is_refused(tmp_path, env):
     result = _get(tmp_path, env, "v1;rm")
     assert result.returncode == 1

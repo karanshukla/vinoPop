@@ -282,7 +282,7 @@ def test_doctor_consent_file(tmp_path):
 
 @pytest.fixture
 def doctor_home(tmp_path):
-    """A child `vinopop --doctor` with an empty HOME and no X display, so it
+    """A child `vinopop doctor` with an empty HOME and no X display, so it
     runs the same on any machine. Returns (home, run)."""
     home = tmp_path / "home"
     home.mkdir()
@@ -293,7 +293,7 @@ def doctor_home(tmp_path):
 
     def run(*args):
         return subprocess.run(
-            [sys.executable, str(REPO / "vinopop"), "--doctor", *args],
+            [sys.executable, str(REPO / "vinopop"), "doctor", *args],
             env=env,
             capture_output=True,
             text=True,
@@ -362,3 +362,17 @@ def test_every_warn_or_fail_row_in_this_module_has_a_fix(monkeypatch, tmp_path, 
     for row in _npu_rows(monkeypatch, root, ("CPU",)).values():
         if row.status in (doctor.WARN, doctor.FAIL):
             assert row.fix, row
+
+
+def test_the_old_doctor_flag_still_prints_json(doctor_home):
+    home, _ = doctor_home
+    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config")}
+    out = subprocess.run(
+        [sys.executable, str(REPO / "vinopop"), "--doctor", "--json"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert {"checks", "failed"} == json.loads(out.stdout).keys()

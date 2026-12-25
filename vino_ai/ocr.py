@@ -58,7 +58,8 @@ def _patch_device(dev: str) -> None:
 
 def _load():
     global _engine, _device, _loaded_for
-    order = [dev for dev in devices.candidates(devices.OCR_ORDER) if dev not in _broken]
+    wanted = devices.candidates(devices.OCR_ORDER)
+    order = [dev for dev in wanted if dev not in _broken]
     forced = devices.forced()
     if forced != _loaded_for:
         _loaded_for = forced
@@ -74,7 +75,7 @@ def _load():
     _CACHE.mkdir(parents=True, exist_ok=True)
     params = {f"{stage}.engine_type": EngineType.OPENVINO for stage in ("Det", "Cls", "Rec")}
     params["Global.log_level"] = "warning"
-    errors = []
+    errors = [f"{dev}: it failed to run earlier" for dev in wanted if dev in _broken]
     for dev in order:
         try:
             _patch_device(dev)
@@ -84,6 +85,8 @@ def _load():
             errors.append(f"{dev}: {exc}")
             continue
         log.info("[vino_ai] OCR loaded on %s", dev)
+        if note := devices.fallback_note("OCR", devices.OCR_ORDER, dev, errors):
+            log.warning("[vino_ai] %s", note)
         _engine, _device = engine, dev
         return engine
     raise RuntimeError("could not load OCR: " + "; ".join(errors))

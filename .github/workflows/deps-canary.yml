@@ -42,11 +42,11 @@ jobs:
           print("devices:", openvino.Core().available_devices)
           PY
 
-      # The packages rows are what `vinopop --doctor` checks on a user's machine;
+      # The packages rows are what `vinopop doctor` checks on a user's machine;
       # the NPU and model rows can't pass on a runner, so they're ignored
-      - name: vinopop --doctor finds every AI package
+      - name: vinopop doctor finds every AI package
         run: |
-          .venv/bin/python vinopop --doctor --json > doctor.json
+          .venv/bin/python vinopop doctor --json > doctor.json
           .venv/bin/python - <<'PY'
           import json, sys
           rows = [c for c in json.load(open("doctor.json"))["checks"] if c["group"] == "packages"]

@@ -227,7 +227,7 @@ impl SettingsWindow {
         std::thread::spawn(move || {
             let doctor = Command::new(&argv[0])
                 .args(&argv[1..])
-                .args(["--doctor", "--json"])
+                .args(["doctor", "--json"])
                 .output();
             let text = match doctor {
                 Ok(res) => {
@@ -241,7 +241,7 @@ impl SettingsWindow {
                         "No diagnostic output returned.".to_owned()
                     }
                 }
-                Err(err) => format!("Failed to run vinopop --doctor: {err}"),
+                Err(err) => format!("Failed to run vinopop doctor: {err}"),
             };
             if let Ok(mut slot) = out.lock() {
                 *slot = Some(text);
@@ -1245,7 +1245,7 @@ impl SettingsWindow {
         let output = self.doctor_output.lock().ok().and_then(|g| g.clone());
         widgets::group(ui, |ui| {
             Row::new("System check")
-                .help("Run `vinopop --doctor --json` to inspect AI, display, and desktop state.")
+                .help("Run `vinopop doctor --json` to inspect AI, display, and desktop state.")
                 .show(ui, |ui, _| {
                     crate::controls::in_order(ui, |ui| {
                         if loading {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""vinoPop: `vinopop [--no-tray] [--debug] [--doctor [--json]] [--trigger ACTION]`,
-or `vinopop settings [KEY [VALUE]]`.
+"""vinoPop: `vinopop [--no-tray] [--debug] [--trigger ACTION]`,
+`vinopop doctor [--json]` (or `--doctor`), or `vinopop settings [KEY [VALUE]]`.
 
 The app is main.py; this is what launchers, autostart and the docs run, so
 the process is called `vinopop` in ps, top and pgrep/pkill rather than
@@ -24,8 +24,13 @@ def _set_process_name(name: bytes) -> None:
 
 _set_process_name(b"vinopop")
 
-# `settings`, `--doctor` (over SSH, or with a broken display) and `--trigger` (run by a
+# `settings`, `doctor` (over SSH, or with a broken display) and `--trigger` (run by a
 # desktop shortcut on every press) exit before GTK is imported.
+if sys.argv[1:2] == ["doctor"]:
+    from vino_ai import doctor
+
+    sys.exit(doctor.cli(sys.argv[2:]))
+
 if "--doctor" in sys.argv[1:]:
     from vino_ai import doctor
 
