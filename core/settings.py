@@ -238,6 +238,9 @@ class Settings:
     def set(self, key: str, value: Any) -> None:
         self._data[key] = value
 
+    def unset(self, key: str) -> None:
+        self._data.pop(key, None)
+
     def reset(self) -> None:
         """Forget every preference (unknown keys too). Nothing is saved
         until save()."""

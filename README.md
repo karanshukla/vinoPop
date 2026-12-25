@@ -80,7 +80,7 @@ On GNOME, Sway, Hyprland and COSMIC, these keys only work while an X11 window ha
 
 <p align="center"><img src="docs/media/clipboard.svg" width="800" alt="Super+Shift+V opens the clipboard picker over a reply in Kate. Ctrl+Tab switches to Snippets, typing sig filters them, and Enter pastes a sign-off with today's date."></p>
 
-Settings and plugins are in the tray menu. Python plugins go in `~/.config/vinopop/plugins/` ([writing one](CONTRIBUTING.md#writing-a-plugin)). Install **Read aloud** from there to hear a selection through [vinoSpeak](https://github.com/karanshukla/vinoSpeak).
+Settings and plugins are in the tray menu, or run `vinopop settings` in a terminal ([how](docs/how-it-works.md#settings)). Python plugins go in `~/.config/vinopop/plugins/` ([writing one](CONTRIBUTING.md#writing-a-plugin)). Install **Read aloud** from there to hear a selection through [vinoSpeak](https://github.com/karanshukla/vinoSpeak).
 
 ## Limits
 

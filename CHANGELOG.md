@@ -14,6 +14,7 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 - Settings > Appearance has a System title bar switch, off by default. It puts the desktop's title bar and window buttons on vinoPop's windows; the popup is unchanged.
 - Beside it, System colors puts your desktop's colors on the windows and the popup: KDE's whole color scheme, or the accent color on other desktops. It's off by default, and kept readable whatever the scheme. It goes with the System theme, so picking Dark or Light turns it off.
+- `vinopop settings` lists, reads, changes and resets settings from a terminal. A running vinoPop picks up the change.
 
 ## [1.10.0] - 2026-12-22
 
