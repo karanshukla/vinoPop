@@ -3,14 +3,8 @@
 #
 #   curl -fsSL https://github.com/karanshukla/vinoPop/releases/latest/download/get.sh | bash
 #
-# Options go after `bash -s --`, e.g. `| bash -s -- --with-ai`:
-#
-#   vN.N.N      that release instead of the newest
-#   --with-ai   also the offline AI (openvino, rapidocr, vinospeak) in a venv
-#               that sees the system's desktop bindings (--system-site-packages), several
-#               hundred MB. An upgrade keeps and updates it if it's there.
-#   --uninstall the release's own install.sh --uninstall, then the files here
-#               and the AI model (--purge also deletes settings and history)
+# Options go after `bash -s --`, e.g. `| bash -s -- --with-ai`; --help lists
+# them.
 #
 # It downloads the release's SHA256SUMS and source tarball, refuses the tarball
 # unless it's listed there and matches, and unpacks it into
@@ -79,9 +73,32 @@ make_venv() {
     fi
 }
 
+# Not read from the header above: piped into bash, $0 is the shell.
+usage() {
+    cat <<'EOF'
+Usage: vinopop-upgrade [OPTIONS]
+       curl -fsSL https://github.com/karanshukla/vinoPop/releases/latest/download/get.sh | bash -s -- [OPTIONS]
+
+Installs or upgrades vinoPop from a GitHub release, for this user.
+
+  vN.N.N       that release instead of the newest
+  --with-ai    also the offline AI (openvino, rapidocr, vinospeak) in a venv
+               that sees the system's desktop bindings, several hundred MB.
+               An upgrade keeps and updates it if it's there.
+  --uninstall  the release's own install.sh --uninstall, then the files here
+               and the AI model (--purge also deletes settings and history)
+  -h, --help   print this and change nothing
+EOF
+}
+
 main() {
     local tag="${VINO_UPDATE_TAG:-}" ai=0 uninstall=0 arg
     local passthrough=()
+    for arg in "$@"; do
+        case "$arg" in
+            -h|--help) usage; return 0 ;;
+        esac
+    done
     for arg in "$@"; do
         case "$arg" in
             v[0-9]*) tag="$arg" ;;
