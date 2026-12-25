@@ -53,12 +53,9 @@ vinopop
 
 For offline AI and OCR, add `-s -- --with-ai` after `bash`. The model downloads once, when you first agree to it.
 
-For the terminal commands without the bar or the tray, add `-s -- --no-gui` instead. That includes the AI and only needs Python, plus `python3-venv` on Debian and Ubuntu.
-
 | To | Run |
 |---|---|
 | Upgrade | `vinopop-upgrade`, or **Check for updates** in Settings |
-| Add or drop the bar and tray later | `vinopop-upgrade --gui` or `vinopop-upgrade --no-gui` |
 | Uninstall | `vinopop-upgrade --uninstall` (removes the AI model too) |
 
 [Install notes](docs/install.md) cover git clones, immutable distros and running without a tray icon.
@@ -83,18 +80,7 @@ On GNOME, Sway, Hyprland and COSMIC, these keys only work while an X11 window ha
 
 <p align="center"><img src="docs/media/clipboard.svg" width="800" alt="Super+Shift+V opens the clipboard picker over a reply in Kate. Ctrl+Tab switches to Snippets, typing sig filters them, and Enter pastes a sign-off with today's date."></p>
 
-The AI works from a terminal too:
-
-```sh
-vinopop summarize < notes.txt
-git diff | vinopop explain
-vinopop rewrite "me and him goes to the shop"
-vinopop translate --to German "Good morning"
-vinopop ocr screenshot.png
-vinopop describe photo.jpg
-```
-
-Settings and plugins are in the tray menu. Python plugins go in `~/.config/vinopop/plugins/` ([writing one](CONTRIBUTING.md#writing-a-plugin)). Install **Read aloud** from there to hear a selection through [vinoSpeak](https://github.com/karanshukla/vinoSpeak).
+Settings and plugins are in the tray menu, or run `vinopop settings` in a terminal ([how](docs/how-it-works.md#settings)). Python plugins go in `~/.config/vinopop/plugins/` ([writing one](CONTRIBUTING.md#writing-a-plugin)). Install **Read aloud** from there to hear a selection through [vinoSpeak](https://github.com/karanshukla/vinoSpeak).
 
 ## Limits
 

@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """vinoPop: `vinopop [--no-tray] [--debug] [--doctor [--json]] [--trigger ACTION]`,
-or an AI action in the terminal, `vinopop summarize|rewrite|explain|translate|describe|ocr`.
+or `vinopop settings [KEY [VALUE]]`.
 
 The app is main.py; this is what launchers, autostart and the docs run, so
 the process is called `vinopop` in ps, top and pgrep/pkill rather than
 `python3 main.py`.
 """
 
-import os
 import sys
 
 PR_SET_NAME = 15
@@ -25,22 +24,17 @@ def _set_process_name(name: bytes) -> None:
 
 _set_process_name(b"vinopop")
 
-# The terminal commands need no GTK or display either.
-from vino_ai import cli  # noqa: E402
-
-if sys.argv[1:2] and sys.argv[1] in cli.COMMANDS:
-    sys.exit(cli.main(sys.argv[1:]))
-
-# `--doctor` (over SSH, or with a broken display) and `--trigger` (run by a
+# `settings`, `--doctor` (over SSH, or with a broken display) and `--trigger` (run by a
 # desktop shortcut on every press) exit before GTK is imported.
 if "--doctor" in sys.argv[1:]:
     from vino_ai import doctor
 
     sys.exit(doctor.main(as_json="--json" in sys.argv[1:]))
 
-# Set by the launcher of an install.sh --no-gui install, which has no windows.
-if os.environ.get("VINOPOP_NO_GUI"):
-    sys.exit(cli.main(sys.argv[1:]))
+if sys.argv[1:2] == ["settings"]:
+    from core import settings_cli
+
+    sys.exit(settings_cli.main(sys.argv[2:]))
 
 from core import remote  # noqa: E402
 

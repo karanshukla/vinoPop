@@ -9,10 +9,6 @@
 #   --with-ai   also the offline AI (openvino, rapidocr, vinospeak) in a venv
 #               that sees the system's desktop bindings (--system-site-packages), several
 #               hundred MB. An upgrade keeps and updates the venv if it's there.
-#   --no-gui    only the vinopop command, with --with-ai since each of its
-#               actions needs it: no popup, tray or launchers, and none of the
-#               desktop packages. An upgrade keeps it that way
-#   --gui       add the popup and tray to a --no-gui install
 #   --uninstall the release's own install.sh --uninstall, then the files here
 #               and the AI model (--purge also deletes settings and history)
 #
@@ -53,14 +49,12 @@ fetch() {
 }
 
 main() {
-    local tag="${VINO_UPDATE_TAG:-}" ai=0 gui="" uninstall=0 arg
+    local tag="${VINO_UPDATE_TAG:-}" ai=0 uninstall=0 arg
     local passthrough=()
     for arg in "$@"; do
         case "$arg" in
             v[0-9]*) tag="$arg" ;;
             --with-ai) ai=1 ;;
-            --gui) gui=1 ;;
-            --no-gui) gui=0 ;;
             --uninstall) uninstall=1 ;;
             --purge|--yes) passthrough+=("$arg") ;;
             *) die "unknown option: $arg" ;;
@@ -86,12 +80,6 @@ main() {
     for tool in curl tar sha256sum awk python3; do
         command -v "$tool" >/dev/null || die "missing $tool: install it, then run this again"
     done
-    if [ -z "$gui" ]; then
-        gui=1
-        # install.sh writes this into the command of a --no-gui install.
-        if grep -qs VINOPOP_NO_GUI "$BIN/vinopop"; then gui=0; fi
-    fi
-    [ "$gui" = 1 ] || ai=1
     # An upgrade keeps the offline AI where it's installed.
     [ -x "$VENV/bin/python" ] && ai=1
 
@@ -118,12 +106,12 @@ main() {
     fetch get.sh
     # The VinoUI frontend, prebuilt for this machine when the release has one;
     # install.sh otherwise builds it with cargo, or says what's missing.
-    local frontend
-    frontend="vinopop-gui-$(uname -m)-linux"
-    if [ "$gui" = 1 ] && awk '{ sub(/^\*/, "", $2); print $2 }' "$WORK/SHA256SUMS" | grep -qxF "$frontend"; then
-        fetch "$frontend"
+    local gui
+    gui="vinopop-gui-$(uname -m)-linux"
+    if awk '{ sub(/^\*/, "", $2); print $2 }' "$WORK/SHA256SUMS" | grep -qxF "$gui"; then
+        fetch "$gui"
     else
-        frontend=""
+        gui=""
     fi
     echo "checksums verified"
 
@@ -135,8 +123,8 @@ main() {
     mkdir "$dest.new"
     tar -xzf "$WORK/$tarball" -C "$dest.new" --strip-components=1 --no-same-owner
     [ "$(cat "$dest.new/VERSION" 2>/dev/null)" = "$version" ] || die "$tarball isn't the $version release"
-    if [ -n "$frontend" ]; then
-        install -Dm755 "$WORK/$frontend" "$dest.new/bin/vinopop-gui"
+    if [ -n "$gui" ]; then
+        install -Dm755 "$WORK/$gui" "$dest.new/bin/vinopop-gui"
     fi
     rm -rf "$dest"
     mv "$dest.new" "$dest"
@@ -162,13 +150,11 @@ main() {
     previous="$(readlink "$APP" 2>/dev/null || true)"
     ln -sfn "$version" "$APP.new"
     mv -Tf "$APP.new" "$APP"
-    local mode=--gui
-    [ "$gui" = 1 ] || mode=--no-gui
     say "Writing the launchers"
     if [ -x "$VENV/bin/python" ]; then
-        VINOPOP_PYTHON="$VENV/bin/python" bash "$APP/install.sh" "$mode" </dev/null
+        VINOPOP_PYTHON="$VENV/bin/python" bash "$APP/install.sh" </dev/null
     else
-        bash "$APP/install.sh" "$mode" </dev/null
+        bash "$APP/install.sh" </dev/null
     fi
 
     # A running vinoPop still has the previous release's files open until it

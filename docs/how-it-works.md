@@ -39,6 +39,17 @@ The default model is **Gemma 4 E2B**; set `"ai_llm_model": "gemma-4-e4b"` in `se
 
 Configured options are saved to `~/.config/vinopop/settings.json`. Only keys you change are written so updated defaults apply automatically.
 
+`vinopop settings` reads and changes the same file from a terminal, and a running vinoPop picks the change up:
+
+```sh
+vinopop settings                       # list them all, marking what you changed
+vinopop settings theme                 # print one
+vinopop settings show_on_selection off # change one
+vinopop settings theme --reset         # back to the default
+```
+
+Lists and objects are given as JSON. A value of the wrong type is refused, but text values such as `theme` aren't checked against the table below.
+
 | Key | Default | Description |
 |---|---|---|
 | `hotkey` | `super+shift+y` | Shortcut to toggle the popup. |

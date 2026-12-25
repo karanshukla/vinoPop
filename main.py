@@ -909,8 +909,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="vinopop",
         description="Floating action bar for selected text.",
-        epilog="In the terminal: vinopop summarize, rewrite, explain or translate TEXT, "
-        "and describe or ocr IMAGE. Add --help after one for its options.",
+        epilog="vinopop settings lists and changes the settings from a terminal.",
     )
     p.add_argument("--version", action="version", version=f"vinopop {__version__}")
     p.add_argument("--no-tray", action="store_true", help="Run without the system tray icon")
