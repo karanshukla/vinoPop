@@ -35,6 +35,7 @@ def fake_devices(monkeypatch):
     def use(found, setting="auto", warnings=()):
         monkeypatch.setattr(devices, "available_devices", lambda: tuple(found))
         monkeypatch.setattr(devices, "_setting", lambda: setting.upper())
+        monkeypatch.setattr(devices, "forced", _unstubbed_forced)
         monkeypatch.setattr(devices, "_log_npu_notes", lambda: None)
         monkeypatch.setattr(devices, "_log_npu_missing", lambda: None)
         monkeypatch.setattr(ovfetch, "warnings", lambda _v: list(warnings))
@@ -59,12 +60,60 @@ def test_ocr_on_gpu_when_forced(fake_devices):
 
 def test_setting_moves_device_first(fake_devices):
     fake_devices(["CPU", "GPU", "NPU"], setting="cpu")
-    assert devices.candidates(devices.LLM_ORDER) == ["CPU", "NPU", "GPU"]
-
-
-def test_unavailable_setting_is_ignored(fake_devices):
-    fake_devices(["CPU"], setting="npu")
     assert devices.candidates(devices.LLM_ORDER) == ["CPU"]
+
+
+@pytest.mark.parametrize(
+    ("pick", "llm_chain", "ocr_chain"),
+    [
+        ("npu", ["NPU", "GPU", "CPU"], ["CPU", "GPU"]),
+        ("gpu", ["GPU", "CPU"], ["GPU", "CPU"]),
+        ("cpu", ["CPU"], ["CPU"]),
+    ],
+)
+def test_a_picked_device_falls_back_only_to_the_ones_after_it(
+    fake_devices, pick, llm_chain, ocr_chain
+):
+    fake_devices(["CPU", "GPU", "NPU"], setting=pick)
+    assert devices.candidates(devices.LLM_ORDER) == llm_chain
+    assert devices.candidates(devices.OCR_ORDER) == ocr_chain
+
+
+@pytest.mark.parametrize(
+    ("pick", "found", "chain"),
+    [
+        ("npu", ["CPU", "GPU"], ["GPU", "CPU"]),
+        ("npu", ["CPU"], ["CPU"]),
+        ("gpu", ["CPU", "NPU"], ["CPU"]),
+    ],
+)
+def test_an_absent_pick_continues_from_the_ones_after_it(fake_devices, pick, found, chain):
+    fake_devices(found, setting=pick)
+    assert devices.candidates(devices.LLM_ORDER) == chain
+
+
+def test_a_pick_outside_a_features_order_keeps_that_order(fake_devices):
+    fake_devices(["CPU", "GPU", "NPU"], setting="npu")
+    assert devices.candidates(devices.OCR_ORDER) == ["CPU", "GPU"]
+    assert devices.fallback_note("OCR", devices.OCR_ORDER, "CPU") is None
+
+
+def test_a_fallback_note_names_the_pick_the_device_in_use_and_the_reason(fake_devices):
+    fake_devices(["CPU", "GPU"], setting="gpu")
+    note = devices.fallback_note("the model", devices.LLM_ORDER, "CPU", ["GPU: no memory"])
+    assert note == "GPU was picked, but the model runs on CPU: no memory"
+    assert devices.fallback_note("the model", devices.LLM_ORDER, "GPU") is None
+    fake_devices(["CPU"], setting="npu")
+    note = devices.fallback_note("the model", devices.LLM_ORDER, "CPU")
+    assert note == "NPU was picked, but the model runs on CPU: OpenVINO doesn't list it"
+
+
+def test_doctor_warns_when_the_picked_device_is_not_listed(fake_devices):
+    fake_devices(["CPU", "GPU"], setting="npu")
+    row = doctor._device_order("llm", "the model", devices.LLM_ORDER)
+    assert row.status == doctor.WARN and row.fix
+    assert "GPU > CPU" in row.detail and "NPU was picked" in row.detail
+    assert doctor._device_order("ocr", "OCR", devices.OCR_ORDER).status == doctor.OK
 
 
 def test_no_devices_falls_back_to_cpu(fake_devices):
@@ -392,6 +441,8 @@ def loader(monkeypatch, tmp_path):
     monkeypatch.setattr(llm.models, "ensure_llm", lambda m, s=None: tmp_path)
     monkeypatch.setattr(llm.models, "is_downloaded", lambda m: True)
     monkeypatch.setattr(llm.devices, "candidates", lambda order: ["NPU", "GPU", "CPU"])
+    monkeypatch.setattr(llm.devices, "available_devices", lambda: ("CPU", "GPU", "NPU"))
+    monkeypatch.setattr(llm.devices, "_log_npu_notes", lambda: None)
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: None)
     return monkeypatch
 
@@ -596,6 +647,12 @@ def test_late_npu_beats_late_gpu_whatever_finishes_last(loader):
         threading.Event().wait(0.01)
     assert llm._load(lambda _m: None) == "NPU"
     assert llm._late == {}
+
+
+def test_a_late_pipeline_from_before_the_pick_is_not_adopted(monkeypatch):
+    monkeypatch.setattr(llm, "_late", {"NPU": ("npu pipe", ("model", "NPU"))})
+    llm._adopt_late("model", ["CPU"])
+    assert llm._pipe is None and llm._late == {}
 
 
 class _LostPipe(_FakePipe):
@@ -1257,6 +1314,23 @@ def test_llm_reloads_when_explicit_device_changes(loader):
     current[0] = "auto"
     assert llm.run("explain", "hi").text == "NPU answer."
     assert tried == ["NPU", "CPU", "NPU"]
+
+
+def test_a_picked_gpu_that_fails_to_load_says_so(loader, caplog):
+    def make(dev):
+        if dev == "GPU":
+            raise RuntimeError("no memory")
+        return _DevicePipe("CPU answer.", 3)
+
+    _genai(loader, make)
+    loader.setattr(devices, "available_devices", lambda: ("CPU", "GPU", "NPU"))
+    loader.setattr(devices, "_setting", lambda: "GPU")
+    loader.setattr(llm.devices, "candidates", _unstubbed_candidates)
+    loader.setattr(llm.devices, "forced", _unstubbed_forced)
+    seen = []
+    assert llm.run("explain", "hi", on_status=seen.append).text == "CPU answer."
+    note = "GPU was picked, but the model runs on CPU: no memory"
+    assert note in seen and note in caplog.text
 
 
 def test_a_forced_npu_that_fell_back_keeps_the_working_pipeline(loader):

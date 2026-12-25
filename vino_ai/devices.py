@@ -21,7 +21,9 @@ from . import telemetry
 
 log = logging.getLogger("vinopop")
 
-LLM_ORDER = ("NPU", "GPU", "CPU")
+# A picked device falls back only to the ones after it here.
+FALLBACK_CHAIN = ("NPU", "GPU", "CPU")
+LLM_ORDER = FALLBACK_CHAIN
 OCR_ORDER = ("CPU", "GPU")
 
 
@@ -74,19 +76,42 @@ def forced() -> str | None:
     return None if choice == "AUTO" else choice
 
 
-def candidates(order: tuple[str, ...]) -> list[str]:
-    """Devices to try, best first. An explicit setting comes first and the
-    rest of the order stays as fallback, so a missing NPU driver degrades
-    to GPU/CPU instead of breaking the feature."""
-    devs = available_devices()
+def _listed(device: str) -> bool:
     # "GPU.0"/"GPU.1" on multi-GPU boxes: match on the family prefix.
-    present = [d for d in order if any(x.split(".")[0] == d for x in devs)]
+    return any(x.split(".")[0] == device for x in available_devices())
+
+
+def candidates(order: tuple[str, ...]) -> list[str]:
+    """Devices to try, best first: `order` in auto mode. A picked device is
+    tried first, then only the ones after it in FALLBACK_CHAIN, whether or
+    not OpenVINO lists the pick. A pick that isn't in `order` leaves the
+    auto order (pinned by
+    `tests/test_vino_ai.py::test_a_picked_device_falls_back_only_to_the_ones_after_it`,
+    `tests/test_vino_ai.py::test_an_absent_pick_continues_from_the_ones_after_it`,
+    `tests/test_vino_ai.py::test_a_pick_outside_a_features_order_keeps_that_order`)."""
+    present = [d for d in order if _listed(d)]
     if "NPU" in present:
         _log_npu_notes()
     elif "NPU" in order:
         _log_npu_missing()
     choice = _setting()
-    if choice != "AUTO" and choice in present:
-        present.remove(choice)
-        present.insert(0, choice)
+    if choice in order:
+        after_pick = FALLBACK_CHAIN[FALLBACK_CHAIN.index(choice) :]
+        present = [d for d in after_pick if d in present]
     return present or ["CPU"]
+
+
+def fallback_note(
+    what: str, order: tuple[str, ...], used: str, errors: list[str] | None = None
+) -> str | None:
+    """A sentence naming the picked device, the one `what` runs on and why,
+    or None when the pick is in use or doesn't apply to `order`. `errors`
+    are "DEVICE: reason" strings from the load."""
+    picked = forced()
+    if picked is None or picked not in order or picked == used:
+        return None
+    prefix = f"{picked}: "
+    reason = next((e[len(prefix) :] for e in errors or () if e.startswith(prefix)), None)
+    if reason is None:
+        reason = "it failed earlier" if _listed(picked) else "OpenVINO doesn't list it"
+    return f"{picked} was picked, but {what} runs on {used}: {reason}"

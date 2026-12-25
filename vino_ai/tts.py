@@ -102,6 +102,7 @@ def _load() -> Any:
     from vino_speak import Synthesizer
 
     error: Exception | None = None
+    errors = []
     for dev in devices.candidates(ORDER):
         started = time.monotonic()
         try:
@@ -109,8 +110,11 @@ def _load() -> Any:
         except Exception as exc:  # noqa: BLE001 - try the next device
             log.warning("[vino_ai] TTS didn't load on %s: %s", dev, exc)
             error = exc
+            errors.append(f"{dev}: {exc}")
             continue
         log.info("[vino_ai] TTS loaded on %s in %.1f s", dev, time.monotonic() - started)
+        if note := devices.fallback_note("the voice", ORDER, dev, errors):
+            log.warning("[vino_ai] %s", note)
         return synth
     raise error or RuntimeError("no OpenVINO device to run the voice on")
 

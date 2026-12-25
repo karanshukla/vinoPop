@@ -1098,7 +1098,7 @@ impl SettingsWindow {
                         .find(|(k, _)| k.eq_ignore_ascii_case(cur_dev.trim()))
                         .map_or("auto", |(k, _)| *k);
                     Row::new("Device")
-                        .help("Auto picks the best available hardware (NPU, then GPU, then CPU).")
+                        .help("Auto picks the best available hardware (NPU, then GPU, then CPU). A picked device falls back only to the ones after it.")
                         .show(ui, |ui, _| {
                             if widgets::button_group(ui, "Device", &mut picked, &AI_DEVICES) {
                                 self.store.set_str("ai_device", picked);
