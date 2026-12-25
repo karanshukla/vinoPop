@@ -165,14 +165,16 @@ impl eframe::App for OnboardingWindow {
 pub fn run() -> ExitCode {
     let store = SettingsStore::load();
     let theme_pref = store.get_str("theme", "dark");
-    let app_title_bar = window::app_title_bar();
+    let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let options = standard_options(APP_ID, [640.0, 480.0], [360.0, 320.0], app_title_bar);
     match eframe::run_native(
         "Welcome to vinoPop",
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
-            Ok(Box::new(OnboardingWindow::new(store)))
+            let mut window = OnboardingWindow::new(store);
+            window.chrome.app_title_bar = app_title_bar;
+            Ok(Box::new(window))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,

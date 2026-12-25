@@ -253,6 +253,11 @@ impl SettingsStore {
         self.lookup(key).and_then(Value::as_bool).unwrap_or(default)
     }
 
+    /// Whether the windows use the desktop's title bar instead of their own.
+    pub fn system_title_bar(&self) -> bool {
+        self.get_bool("system_title_bar", false)
+    }
+
     pub fn get_i64(&self, key: &str, default: i64) -> i64 {
         self.lookup(key)
             .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))

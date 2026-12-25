@@ -10,6 +10,10 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+### ✨ Added
+
+- Settings > Appearance has a System title bar switch, off by default. It puts the desktop's title bar and window buttons on vinoPop's windows; the popup is unchanged.
+
 ## [1.10.0] - 2026-12-22
 
 ### 🎨 Changed

@@ -155,6 +155,15 @@ mod tests {
     }
 
     #[test]
+    fn the_system_title_bar_is_off_until_chosen_and_kept() {
+        let (_dir, mut store) = temp_store();
+        assert!(!store.system_title_bar());
+        store.set_bool("system_title_bar", true);
+        store.save().unwrap();
+        assert!(SettingsStore::load_from(store.path.clone()).system_title_bar());
+    }
+
+    #[test]
     fn plugins_window_renders_all_tabs() {
         let (_dir, store) = temp_store();
         for tab in PluginTab::ALL {

@@ -1248,7 +1248,7 @@ fn slugify(s: &str) -> String {
 pub fn run(tab: Option<&str>) -> ExitCode {
     let store = SettingsStore::load();
     let theme_pref = store.get_str("theme", "dark");
-    let app_title_bar = window::app_title_bar();
+    let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let parsed_tab = tab.and_then(PluginTab::parse);
     let options = standard_options(APP_ID, [860.0, 640.0], [360.0, 340.0], app_title_bar);
     match eframe::run_native(
@@ -1256,7 +1256,9 @@ pub fn run(tab: Option<&str>) -> ExitCode {
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
-            Ok(Box::new(PluginManagerWindow::new(parsed_tab, store)))
+            let mut window = PluginManagerWindow::new(parsed_tab, store);
+            window.chrome.app_title_bar = app_title_bar;
+            Ok(Box::new(window))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,

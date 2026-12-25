@@ -595,14 +595,16 @@ pub fn run() -> ExitCode {
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
     let payload: ClipboardPayload = serde_json::from_str(&buf).unwrap_or_default();
-    let app_title_bar = window::app_title_bar();
+    let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let options = standard_options(APP_ID, [600.0, 540.0], [360.0, 320.0], app_title_bar);
     match eframe::run_native(
         "vinoPop Clipboard",
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
-            Ok(Box::new(ClipboardWindow::new(payload, &theme_pref)))
+            let mut window = ClipboardWindow::new(payload, &theme_pref);
+            window.chrome.app_title_bar = app_title_bar;
+            Ok(Box::new(window))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,

@@ -734,6 +734,11 @@ impl SettingsWindow {
                             }
                         });
                 });
+                let mut system = self.store.system_title_bar();
+                if window::title_bar_group(ui, &mut system, &mut self.chrome.app_title_bar) {
+                    self.store.set_bool("system_title_bar", system);
+                    self.save_and_notify();
+                }
             }
             Column::Right => {
                 widgets::group_label(ui, "Popup layout & tray");
@@ -1151,6 +1156,11 @@ impl SettingsWindow {
                                     {
                                         self.store.reset_to_defaults();
                                         self.chrome.apply_theme(ui.ctx(), "dark");
+                                        window::follow_title_bar(
+                                            ui.ctx(),
+                                            &mut self.chrome.app_title_bar,
+                                            self.store.system_title_bar(),
+                                        );
                                         self.confirm_reset = false;
                                         self.save_and_notify();
                                         self.status_toast = Some((
@@ -1322,7 +1332,7 @@ impl eframe::App for SettingsWindow {
 pub fn run(page: Option<&str>) -> ExitCode {
     let store = SettingsStore::load();
     let theme_pref = store.get_str("theme", "dark");
-    let app_title_bar = window::app_title_bar();
+    let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let parsed_page = page.and_then(SettingsPage::parse);
     let options = standard_options(APP_ID, [920.0, 660.0], [360.0, 340.0], app_title_bar);
     match eframe::run_native(
@@ -1330,7 +1340,9 @@ pub fn run(page: Option<&str>) -> ExitCode {
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
-            Ok(Box::new(SettingsWindow::new(parsed_page, store)))
+            let mut window = SettingsWindow::new(parsed_page, store);
+            window.chrome.app_title_bar = app_title_bar;
+            Ok(Box::new(window))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,
