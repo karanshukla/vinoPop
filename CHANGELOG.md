@@ -10,11 +10,20 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-25
+
 ### ✨ Added
 
 - Settings > Appearance has a System title bar switch, off by default. It puts the desktop's title bar and window buttons on vinoPop's windows; the popup is unchanged.
 - Beside it, System colors puts your desktop's colors on the windows and the popup: KDE's whole color scheme, or the accent color on other desktops. It's off by default, and kept readable whatever the scheme. It goes with the System theme, so picking Dark or Light turns it off.
 - `vinopop settings` lists, reads, changes and resets settings from a terminal. A running vinoPop picks up the change.
+- Consistent `Auto | NPU | GPU | CPU` hardware device switch in Settings > Advanced with `NPU -> GPU -> CPU` fallback and automatic pipeline reload when the device setting changes.
+- `vinopop doctor` subcommand (keeping `--doctor`), and `get.sh --help` / `-h` working when piped into bash.
+- On immutable distros, `get.sh` installs missing Python packages into the venv without layering.
+
+### 🐛 Bug Fixes
+
+- Accessibility and dialog improvements (keyboard-reachable popup overflow button, onboarding Escape behavior, AccessKit labels), tray quit item renamed to `Quit`, and app icon resized to match the other vino apps.
 
 ## [1.10.0] - 2026-12-22
 
@@ -413,7 +422,8 @@ Wayland is KDE only (other compositors run under XWayland).
 Versions before 1.0.0 are LinuxPop's; see its
 [releases](https://github.com/GaimsDevSoftware/linuxpop/releases).
 
-[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/karanshukla/vinoPop/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/karanshukla/vinoPop/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/karanshukla/vinoPop/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/karanshukla/vinoPop/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/karanshukla/vinoPop/compare/v1.8.4...v1.9.0
