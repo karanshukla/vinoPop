@@ -8,7 +8,7 @@
 #   vN.N.N      that release instead of the newest
 #   --with-ai   also the offline AI (openvino, rapidocr, vinospeak) in a venv
 #               that sees the system's desktop bindings (--system-site-packages), several
-#               hundred MB. An upgrade keeps and updates the venv if it's there.
+#               hundred MB. An upgrade keeps and updates it if it's there.
 #   --uninstall the release's own install.sh --uninstall, then the files here
 #               and the AI model (--purge also deletes settings and history)
 #
@@ -18,7 +18,8 @@
 # the launchers use, so an upgrade only moves the link. Then it runs that
 # release's install.sh, which checks the system packages and writes the
 # launchers. No sudo; it says which system packages to install if any are
-# missing. It keeps a checked copy of itself as vinopop-upgrade, which
+# missing. On an image-based distro (Fedora Atomic, openSUSE Aeon) the missing
+# Python ones go in that same venv instead, so they need no layering. It keeps a checked copy of itself as vinopop-upgrade, which
 # Settings' Check for updates runs with VINO_UPDATE_TAG set.
 #
 # From a git clone, bash install.sh instead.
@@ -46,6 +47,36 @@ fetch() {
         && [ "$(wc -l < "want-$1")" -eq 1 ] \
         && sha256sum --check --strict --quiet "want-$1") \
         || die "$1 doesn't match the release's SHA256SUMS. Nothing was changed."
+}
+
+# A read-only /usr, where a system package needs layering and a reboot. Same
+# checks as install.sh's image_kind().
+image_based() {
+    [ -e /run/ostree-booted ] ||
+        findmnt -no OPTIONS -T /usr 2>/dev/null | tr , '\n' | grep -qx ro
+}
+
+# The distro's Python: PyGObject and dbus-python come from the system, not pip.
+# /usr/bin/python3 first, since Homebrew's python3 can lead PATH.
+system_python() {
+    if [ -x /usr/bin/python3 ]; then echo /usr/bin/python3; else command -v python3; fi
+}
+
+# The pip names of the packages vinoPop needs that this system doesn't have.
+missing_python_packages() {
+    local py="$1"
+    "$py" -c "import PySide6.QtWidgets, PySide6.QtSvg" 2>/dev/null || echo "PySide6-Essentials"
+    "$py" -c "import Xlib" 2>/dev/null || echo "python-xlib>=0.33"
+}
+
+# Create $VENV, or start it over when the distro moved to another Python: its
+# packages are under the old version's directory, where the new one won't look.
+make_venv() {
+    local py="$1" version
+    version="$("$py" -c 'import sys; print("python%d.%d" % sys.version_info[:2])')"
+    if [ ! -x "$VENV/bin/python" ] || [ ! -d "$VENV/lib/$version/site-packages" ]; then
+        "$py" -m venv --clear --system-site-packages "$VENV"
+    fi
 }
 
 main() {
@@ -80,8 +111,9 @@ main() {
     for tool in curl tar sha256sum awk python3; do
         command -v "$tool" >/dev/null || die "missing $tool: install it, then run this again"
     done
-    # An upgrade keeps the offline AI where it's installed.
-    [ -x "$VENV/bin/python" ] && ai=1
+    # An upgrade keeps the offline AI where it's installed. The venv alone
+    # doesn't mean that: it can hold just the desktop packages.
+    if compgen -G "$VENV/lib/python*/site-packages/openvino" >/dev/null; then ai=1; fi
 
     # Where the assets are: a mirror, or CI's file:// fake release.
     if [ -n "${VINOPOP_RELEASE_BASE:-}" ]; then
@@ -129,16 +161,22 @@ main() {
     rm -rf "$dest"
     mv "$dest.new" "$dest"
 
+    local py packages=()
+    py="$(system_python)" || die "python3 not found"
+    if image_based && [ -z "${VINOPOP_PYTHON:-}" ]; then
+        mapfile -t packages < <(missing_python_packages "$py")
+    fi
+    if [ "${#packages[@]}" -gt 0 ]; then
+        say "Python packages this system's image doesn't have: ${packages[*]} (in $VENV)"
+        # Not fatal: install.sh then names the packages to layer.
+        if ! { make_venv "$py" && "$VENV/bin/python" -m pip --disable-pip-version-check install --quiet --upgrade "${packages[@]}"; }; then
+            echo "could not install them with pip" >&2
+        fi
+    fi
     if [ "$ai" = 1 ]; then
         say "Offline AI packages (in $VENV)"
-        # The system Python: GTK's bindings come from the distro, not pip.
-        # /usr/bin/python3 first, since Homebrew's python3 can lead PATH.
-        if [ ! -x "$VENV/bin/python" ]; then
-            local py=/usr/bin/python3
-            [ -x "$py" ] || py="$(command -v python3)" || die "python3 not found"
-            "$py" -m venv --system-site-packages "$VENV"
-        fi
-        "$VENV/bin/python" -m pip install --quiet --upgrade -r "$dest/requirements-ai.txt"
+        make_venv "$py"
+        "$VENV/bin/python" -m pip --disable-pip-version-check install --quiet --upgrade -r "$dest/requirements-ai.txt"
     fi
 
     # Before install.sh, so a failed dependency check still leaves the upgrade

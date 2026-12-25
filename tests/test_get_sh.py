@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -182,3 +183,76 @@ def test_uninstall_deletes_the_model_even_from_an_older_release(tmp_path, env):
     assert not (root / "models").exists() and not (root / "app").exists()
     assert not (home / ".cache/vinopop/ov-cache").exists()
     assert (home / ".cache/vinopop/clipboard").is_dir()
+
+
+def _wheel(folder: Path, name: str, module: str, files: dict[str, str]) -> None:
+    """A minimal pure-Python wheel pip can install offline."""
+    info = f"{name}-99.0.dist-info"
+    entries = {f"{module}/{path}": text for path, text in files.items()} | {
+        f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: 99.0\n",
+        f"{info}/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    entries[f"{info}/RECORD"] = "".join(f"{path},,\n" for path in entries)
+    with zipfile.ZipFile(folder / f"{name}-99.0-py3-none-any.whl", "w") as wheel:
+        for path, text in entries.items():
+            wheel.writestr(path, text)
+
+
+@pytest.fixture
+def image_env(tmp_path, env):
+    """`env` on an image-based distro: a read-only /usr, and wheels in place of PyPI."""
+    findmnt = tmp_path / "stubs/findmnt"
+    findmnt.write_text("#!/bin/sh\necho ro,relatime\n")
+    findmnt.chmod(0o755)
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    qt = {"__init__.py": "", "QtWidgets.py": "", "QtSvg.py": ""}
+    _wheel(wheels, "pyside6_essentials", "PySide6", qt)
+    _wheel(wheels, "python_xlib", "Xlib", {"__init__.py": ""})
+    del env["VINOPOP_PYTHON"]
+    return {**env, "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(wheels)}
+
+
+needs_bare_python = pytest.mark.skipif(
+    subprocess.run(
+        ["/usr/bin/python3", "-c", "import ensurepip, sys; sys.exit(sys.version_info < (3, 11))"],
+        capture_output=True,
+    ).returncode
+    != 0
+    or subprocess.run(["/usr/bin/python3", "-c", "import PySide6"], capture_output=True).returncode
+    == 0,
+    reason="needs a system Python with ensurepip and without PySide6",
+)
+
+
+@needs_bare_python
+def test_an_image_based_distro_gets_the_missing_python_packages_in_a_venv(tmp_path, image_env):
+    home = Path(image_env["HOME"])
+    venv = home / ".local/share/vinopop/venv"
+    result = _get(_release(tmp_path, "v9.9.0"), image_env, "v9.9.0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert list(venv.glob("lib/python*/site-packages/PySide6"))
+    assert "PySide6 is not installed" not in result.stdout
+    assert f"{venv}/bin/python" in (home / ".local/bin/vinopop").read_text()
+    # That venv isn't the offline AI, so an upgrade doesn't install it.
+    again = _get(_release(tmp_path, "v9.10.0"), image_env, "v9.10.0")
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert "Offline AI" not in again.stdout
+
+
+@needs_bare_python
+def test_a_venv_from_an_older_python_is_started_over(tmp_path, image_env):
+    venv = Path(image_env["HOME"]) / ".local/share/vinopop/venv"
+    assert _get(_release(tmp_path, "v9.9.0"), image_env, "v9.9.0").returncode == 0
+    (current,) = venv.glob("lib/python*")
+    current.rename(venv / "lib/python3.10")
+    result = _get(_release(tmp_path, "v9.10.0"), image_env, "v9.10.0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (current / "site-packages/PySide6").is_dir()
+    assert not (venv / "lib/python3.10").exists()
+
+
+def test_a_normal_distro_gets_no_venv(tmp_path, env):
+    result = _get(_release(tmp_path, "v9.9.0"), env, "v9.9.0")
+    assert result.returncode == 0, result.stderr
+    assert not (Path(env["HOME"]) / ".local/share/vinopop/venv").exists()

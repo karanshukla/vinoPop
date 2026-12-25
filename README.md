@@ -21,7 +21,7 @@ Based on [LinuxPop](https://github.com/GaimsDevSoftware/linuxpop) by Robert Berg
 
 ## Install
 
-First the system packages:
+First the system packages. On Kinoite, Bazzite and other immutable KDE systems, [skip to the install command](docs/install.md#immutable-distros):
 
 ```sh
 # Ubuntu / Linux Mint / Debian

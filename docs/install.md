@@ -26,12 +26,21 @@ vinopop
 
 To uninstall, run `bash ~/vinopop/install.sh --uninstall`. This removes launchers, the AI model, and its compile cache, and lists remaining user data (settings, clipboard history). Add `--purge` to delete user data too.
 
-Release installs with `get.sh --with-ai` place AI packages in a virtual environment with `--system-site-packages` so the distro's PyGObject and PySide6 remain visible. For a git clone, create `.venv` the same way: `install.sh` runs the launchers with it, and without `--system-site-packages` there is no tray icon or KDE hotkey. Manage or delete downloaded models under **Settings → Advanced → Offline AI**.
+Release installs with `get.sh --with-ai` place AI packages in the same kind of virtual environment, made with `--system-site-packages` so the distro's PyGObject and PySide6 remain visible. For a git clone, create `.venv` the same way: `install.sh` runs the launchers with it, and without `--system-site-packages` there is no tray icon or KDE hotkey. Manage or delete downloaded models under **Settings → Advanced → Offline AI**.
 
 ## Immutable distros
 
-- **Fedora Atomic (Silverblue, Kinoite, Bazzite):** Layer missing system packages on the host (not inside a toolbox, since autostart runs on the host). `install.sh` prints the `rpm-ostree install` command if anything is missing. Reboot, then re-run `install.sh`. For offline AI, create a venv with `python3 -m venv --system-site-packages .venv` and install `requirements-ai.txt` inside it; `install.sh` picks up `.venv` automatically.
-- **openSUSE Aeon and Kalpa:** Layer core packages in one transaction (plus your desktop's packages from above), reboot, and run `install.sh`:
+The one-line install puts the Python packages your image doesn't have (PySide6, python-xlib) in `~/.local/share/vinopop/venv`, about 260 MB. Run it on the host, not inside a toolbox, since autostart runs on the host.
+
+| Desktop | What to layer |
+|---|---|
+| KDE Plasma (Kinoite, Bazzite, Aurora) | Nothing |
+| GNOME, Sway, COSMIC (Silverblue, Bluefin, Bazzite GNOME) | `xclip`: `rpm-ostree install xclip`, reboot, then run the install again. `brew install xclip` also works, with no reboot. |
+
+After your distro moves to a new Python (a Fedora version upgrade usually does), run `vinopop-upgrade` once to set those packages up again.
+
+- **From a git clone on Fedora Atomic:** `install.sh` prints the `rpm-ostree install` command if anything is missing. Reboot, then re-run it. For offline AI, create a venv with `python3 -m venv --system-site-packages .venv` and install `requirements-ai.txt` inside it; `install.sh` picks up `.venv` automatically.
+- **openSUSE Aeon and Kalpa:** Untested with the one-line install. Layer core packages in one transaction (plus your desktop's packages from above), reboot, and run `install.sh`:
   ```sh
   sudo transactional-update pkg install python3-gobject python3-pyside6
   ```
