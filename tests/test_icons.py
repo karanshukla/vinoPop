@@ -153,6 +153,12 @@ def test_every_bundled_glyph_is_a_concept():
         assert path.stem.removeprefix("vinopop-") in concepts, path.name
 
 
+def test_the_app_icon_is_the_same_size_as_the_other_vino_apps():
+    svg = (ICONS / "vinopop.svg").read_text()
+    assert 'viewBox="2 2 60 60"' in svg
+    assert '<rect x="4" y="4" width="56" height="56"' in svg
+
+
 def test_bundled_icons_draw_with_paths_not_fonts():
     # <text> renders with whatever font is installed (and as a box without a
     # CJK font), so every mark is outlined.
