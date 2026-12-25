@@ -38,6 +38,7 @@ MAX_CHARS = 20000
 
 _lock = threading.Lock()  # guards _synth, _speech, _idle_timer
 _synth: Any = None
+_loaded_for: str | None = None  # devices.forced() at the last load; None is auto
 _speech: Any = None
 _last_used = 0.0
 _idle_timer: threading.Timer | None = None
@@ -125,12 +126,19 @@ def speak(text: str) -> Any:
     ~45 s on the NPU after a driver update) (pinned by
     `tests/test_tts.py::test_text_is_tidied_and_capped`,
     `tests/test_tts.py::test_a_new_read_cuts_off_the_one_still_playing`)."""
-    global _synth, _speech, _last_used
+    global _synth, _speech, _last_used, _loaded_for
     text = " ".join(text.split())[:MAX_CHARS]
     if not text:
         raise ValueError("nothing to read")
     stop()
     with _lock:
+        forced = devices.forced()
+        if forced != _loaded_for:
+            _loaded_for = forced
+            if _synth is not None and [device()] != devices.candidates(ORDER)[:1]:
+                log.info("[vino_ai] AI device set to %s, reloading the voice", forced or "auto")
+                _synth = None
+                gc.collect()
         if _synth is None:
             _synth = _load()
         from vino_speak import Speech

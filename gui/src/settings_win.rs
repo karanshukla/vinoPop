@@ -1082,10 +1082,30 @@ impl SettingsWindow {
     }
 
     fn show_advanced(&mut self, ui: &mut egui::Ui) {
+        const AI_DEVICES: [(&str, &str); 4] = [
+            ("auto", "Auto"),
+            ("NPU", "NPU"),
+            ("GPU", "GPU"),
+            ("CPU", "CPU"),
+        ];
         widgets::columns(ui, |ui, col| match col {
             Column::Left => {
                 widgets::group_label(ui, "Offline AI");
                 widgets::group(ui, |ui| {
+                    let cur_dev = self.store.get_str("ai_device", "auto");
+                    let mut picked = AI_DEVICES
+                        .iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case(cur_dev.trim()))
+                        .map_or("auto", |(k, _)| *k);
+                    Row::new("Device")
+                        .help("Auto picks the best available hardware (NPU, then GPU, then CPU).")
+                        .show(ui, |ui, _| {
+                            if widgets::button_group(ui, "Device", &mut picked, &AI_DEVICES) {
+                                self.store.set_str("ai_device", picked);
+                                self.save_and_notify();
+                            }
+                        });
+
                     let mut prefetch = self.store.get_bool("ai_prefetch_model", false);
                     Row::new("Download AI model in background")
                         .help("Allow vinoPop to fetch the local OpenVINO model automatically.")

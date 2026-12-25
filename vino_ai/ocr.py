@@ -32,6 +32,7 @@ _CACHE = CACHE_DIR / "ov-cache" / "ocr"
 
 _lock = threading.Lock()
 _engine = None
+_loaded_for: str | None = None  # devices.forced() at the last load; None is auto
 _device = None
 # Devices that loaded but then failed to run, skipped for this session.
 _broken: set[str] = set()
@@ -56,7 +57,15 @@ def _patch_device(dev: str) -> None:
 
 
 def _load():
-    global _engine, _device
+    global _engine, _device, _loaded_for
+    order = [dev for dev in devices.candidates(devices.OCR_ORDER) if dev not in _broken]
+    forced = devices.forced()
+    if forced != _loaded_for:
+        _loaded_for = forced
+        if _engine is not None and [_device] != order[:1]:
+            log.info("[vino_ai] AI device set to %s, reloading OCR", forced or "auto")
+            _engine, _device = None, None
+            gc.collect()
     if _engine is not None:
         return _engine
     telemetry.prepare()
@@ -66,9 +75,7 @@ def _load():
     params = {f"{stage}.engine_type": EngineType.OPENVINO for stage in ("Det", "Cls", "Rec")}
     params["Global.log_level"] = "warning"
     errors = []
-    for dev in devices.candidates(devices.OCR_ORDER):
-        if dev in _broken:
-            continue
+    for dev in order:
         try:
             _patch_device(dev)
             engine = RapidOCR(params=params)
