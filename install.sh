@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # vinoPop installer - sets up autostart for the current user.
 # Usage: bash install.sh                          # install
+#        bash install.sh --no-gui                 # only the vinopop command: no popup,
+#                                                 # tray, app menu or autostart entry
+#        bash install.sh --gui                    # add them to a --no-gui install
+#                                                 # (with neither, a re-run keeps what's there)
 #        bash install.sh --uninstall              # remove launchers and the AI model,
 #                                                 # list what's left
 #        bash install.sh --uninstall --purge      # and delete that too (asks first;
@@ -55,7 +59,8 @@ else
 fi
 has() { command -v "$1" >/dev/null 2>&1; }
 
-uninstall() {
+# Everything of vinoPop's that isn't the command.
+remove_gui() {
     if [[ -f "$AUTOSTART_FILE" ]]; then
         rm -v "$AUTOSTART_FILE"
         echo "[install] vinoPop removed from autostart"
@@ -72,9 +77,6 @@ uninstall() {
     if [[ -f "$METAINFO_FILE" ]]; then
         rm -v "$METAINFO_FILE"
     fi
-    if [[ -f "$BIN_FILE" ]] && grep -q "vinoPop launcher" "$BIN_FILE"; then
-        rm -v "$BIN_FILE"
-    fi
     if [[ -f "$GUI_BIN_FILE" ]]; then
         rm -v "$GUI_BIN_FILE"
     fi
@@ -83,6 +85,13 @@ uninstall() {
     pkill -i -f "python[0-9.]* .*(vinopop|linuxpop)/main\.py" 2>/dev/null || true
     pkill -f -- "${REPO_DIR}/main\.py" 2>/dev/null || true
     echo "[install] any running instances stopped"
+}
+
+uninstall() {
+    if [[ -f "$BIN_FILE" ]] && grep -q "vinoPop launcher" "$BIN_FILE"; then
+        rm -v "$BIN_FILE"
+    fi
+    remove_gui
 }
 
 # The keys of the [vinopop] group in kglobalshortcutsrc (KDE's global
@@ -183,12 +192,14 @@ leftovers() {
     fi
 }
 
-mode=install purge=false assume_yes=false
+mode=install purge=false assume_yes=false gui=""
 for arg in "$@"; do
     case "$arg" in
         --uninstall | -u) mode=uninstall ;;
         --purge) purge=true ;;
         --yes | -y) assume_yes=true ;;
+        --gui) gui=true ;;
+        --no-gui) gui=false ;;
     esac
 done
 if [[ "$mode" == uninstall ]]; then
@@ -199,6 +210,66 @@ if [[ "$mode" == uninstall ]]; then
 elif $purge || $assume_yes; then
     echo "[install] --purge and --yes only go with --uninstall"
     exit 2
+fi
+
+if [[ -z "$gui" ]]; then
+    gui=true
+    if grep -qs "VINOPOP_NO_GUI" "$BIN_FILE"; then gui=false; fi
+fi
+
+# Single quotes for sh, with any ' closed and reopened.
+sh_quote() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+
+# `vinopop` on PATH, with the same interpreter the launchers use.
+write_command() {
+    mkdir -p "$(dirname "$BIN_FILE")"
+    {
+        echo "#!/bin/sh"
+        echo "# vinoPop launcher, written by install.sh; --uninstall removes it."
+        if ! $gui; then echo "export VINOPOP_NO_GUI=1"; fi
+        echo "exec $(sh_quote "$PYTHON") $(sh_quote "$REPO_DIR/vinopop") \"\$@\""
+    } > "$BIN_FILE"
+    chmod 755 "$BIN_FILE"
+}
+
+# From a checkout over a release install (get.sh): the release's files stay
+# in $RELEASE_ROOT, its app link is what says "release" to vinoPilot, and its
+# vinopop-upgrade would switch back. The rest of $RELEASE_ROOT is user data,
+# and the offline-AI venv is kept for VINOPOP_PYTHON.
+drop_release_install() {
+    local RELEASE_ROOT="$DATA_HOME/vinopop"
+    case "$REPO_DIR/" in
+        "$RELEASE_ROOT/"*) ;;
+        *)
+            if [[ -L "$RELEASE_ROOT/app" ]]; then
+                rm -f "$RELEASE_ROOT/app"
+                rm -rf "$RELEASE_ROOT"/v[0-9]*
+                echo "[install] removed the release install in $RELEASE_ROOT (kept its venv, if any)"
+            fi
+            rm -f "${XDG_BIN_HOME:-$HOME/.local/bin}/vinopop-upgrade"
+            ;;
+    esac
+}
+
+# The command alone needs Python and the AI packages, and nothing of the desktop.
+if ! $gui; then
+    if [[ ! -x "$PYTHON" ]] ||
+        ! "$PYTHON" -c "import sys; sys.exit(sys.version_info < (3, 11))" 2>/dev/null; then
+        echo "[install] vinoPop needs Python 3.11 or newer, and ${PYTHON:-python3} isn't one"
+        exit 1
+    fi
+    if [[ -f "$GUI_BIN_FILE" || -f "$APP_FILE" || -f "$AUTOSTART_FILE" ]]; then remove_gui; fi
+    write_command
+    drop_release_install
+    echo "[install] command written to $BIN_FILE, without the popup and tray"
+    if ! "$PYTHON" -c "from importlib.util import find_spec as f; import sys; sys.exit(not (f('openvino') and f('openvino_genai')))" 2>/dev/null; then
+        echo "[install] note: the AI packages are missing, and every command needs them: pip install -r $REPO_DIR/requirements-ai.txt (into .venv here, then run this again)"
+    fi
+    case ":$PATH:" in
+        *":$(dirname "$BIN_FILE"):"*) echo "[install] try: vinopop explain 'tar -xzf a.tgz'" ;;
+        *) echo "[install] $(dirname "$BIN_FILE") is not on your PATH; add it to run vinopop by name" ;;
+    esac
+    exit 0
 fi
 
 # Which backend this session will get; same rule as platform_backend.detect().
@@ -424,8 +495,6 @@ EXEC_LINE="$(PYTHONPATH="$REPO_DIR" "$PYTHON" -c '
 import sys
 from core.autostart import _exec_quote
 print(" ".join(_exec_quote(a) for a in sys.argv[1:]))' "$PYTHON" "$REPO_DIR/vinopop")"
-# The same for the sh launcher: single quotes, with any ' closed and reopened.
-sh_quote() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
 
 cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
@@ -465,13 +534,7 @@ update-desktop-database "$APPS_DIR" 2>/dev/null || true
 # new .desktop file until it's rebuilt.
 if has kbuildsycoca6; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
 
-# `vinopop` on PATH, with the same interpreter the launchers use.
-cat > "$BIN_FILE" <<EOF
-#!/bin/sh
-# vinoPop launcher, written by install.sh; --uninstall removes it.
-exec $(sh_quote "$PYTHON") $(sh_quote "$REPO_DIR/vinopop") "\$@"
-EOF
-chmod 755 "$BIN_FILE"
+write_command
 
 # Mirror the icon under the app ID so desktop environments can resolve it.
 if [[ -f "$REPO_DIR/icons/vinopop.svg" ]]; then
@@ -484,22 +547,7 @@ if [[ -f "$REPO_DIR/data/${APP_ID}.metainfo.xml" ]]; then
     install -Dm644 "$REPO_DIR/data/${APP_ID}.metainfo.xml" "$METAINFO_FILE"
 fi
 
-# From a checkout over a release install (get.sh): the release's files stay
-# in $RELEASE_ROOT, its app link is what says "release" to vinoPilot, and its
-# vinopop-upgrade would switch back. The rest of $RELEASE_ROOT is user data,
-# and the offline-AI venv is kept for VINOPOP_PYTHON.
-RELEASE_ROOT="$DATA_HOME/vinopop"
-case "$REPO_DIR/" in
-    "$RELEASE_ROOT/"*) ;;
-    *)
-        if [[ -L "$RELEASE_ROOT/app" ]]; then
-            rm -f "$RELEASE_ROOT/app"
-            rm -rf "$RELEASE_ROOT"/v[0-9]*
-            echo "[install] removed the release install in $RELEASE_ROOT (kept its venv, if any)"
-        fi
-        rm -f "${XDG_BIN_HOME:-$HOME/.local/bin}/vinopop-upgrade"
-        ;;
-esac
+drop_release_install
 
 echo "[install] autostart written to $AUTOSTART_FILE"
 echo "[install] launcher entry written to $APP_FILE"

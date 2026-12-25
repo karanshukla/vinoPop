@@ -122,7 +122,7 @@ def test_installs_the_prebuilt_frontend_instead_of_building_it(tmp_path, env):
 def _get_without_frontend(tmp_path: Path, rel: Path, env: dict) -> subprocess.CompletedProcess:
     """Run get.sh as 1.8.4's was: it never looks for the frontend."""
     script = (REPO / "get.sh").read_text()
-    old = script.replace('fetch "$gui"\n', 'gui=""\n')
+    old = script.replace('fetch "$frontend"\n', 'frontend=""\n')
     assert old != script
     (tmp_path / "old-get.sh").write_text(old)
     return subprocess.run(
@@ -182,3 +182,50 @@ def test_uninstall_deletes_the_model_even_from_an_older_release(tmp_path, env):
     assert not (root / "models").exists() and not (root / "app").exists()
     assert not (home / ".cache/vinopop/ov-cache").exists()
     assert (home / ".cache/vinopop/clipboard").is_dir()
+
+
+def _stub_ai_venv(home: Path) -> None:
+    """The AI venv --no-gui makes, already there, with a pip that installs nothing."""
+    python = home / ".local/share/vinopop/venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.write_text(f'#!/bin/sh\n[ "$1 $2" = "-m pip" ] || exec "{sys.executable}" "$@"\n')
+    python.chmod(0o755)
+
+
+def test_no_gui_installs_the_command_alone_and_an_upgrade_keeps_it(tmp_path, env):
+    home = Path(env["HOME"])
+    _stub_ai_venv(home)
+    # None of the desktop's tools are needed.
+    for tool in ("xclip", "xdg-open", "wl-copy", "wl-paste", "cargo"):
+        (Path(env["PATH"].split(":")[0]) / tool).unlink()
+    command = home / ".local/bin/vinopop"
+    window = home / ".local/bin/vinopop-gui"
+
+    for tag, args in (("v9.9.0", ["--no-gui"]), ("v9.10.0", [])):
+        result = _get(_release(tmp_path, tag), env, tag, *args)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert not window.exists()
+        assert not (home / ".local/share/applications").exists()
+        assert not (home / ".config/autostart").exists()
+        shown = subprocess.run([str(command)], env=env, capture_output=True, text=True)
+        assert shown.returncode == 2 and "summarize" in shown.stderr
+
+
+def test_gui_adds_the_popup_and_no_gui_removes_it(tmp_path, env):
+    home = Path(env["HOME"])
+    _stub_ai_venv(home)
+    rel = _release(tmp_path, "v9.9.0")
+    gui_files = [
+        home / ".local/bin/vinopop-gui",
+        home / ".config/autostart/vinopop.desktop",
+        home / ".local/share/applications/io.github.karanshukla.vinoPop.desktop",
+    ]
+    for args, there in (
+        (["--no-gui"], False),
+        (["--gui"], True),
+        ([], True),
+        (["--no-gui"], False),
+    ):
+        result = _get(rel, env, "v9.9.0", *args)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert [p.exists() for p in gui_files] == [there] * 3, args

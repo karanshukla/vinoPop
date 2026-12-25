@@ -28,6 +28,14 @@ To uninstall, run `bash ~/vinopop/install.sh --uninstall`. This removes launcher
 
 Release installs with `get.sh --with-ai` place AI packages in a virtual environment with `--system-site-packages` so the distro's PyGObject and PySide6 remain visible. For a git clone, create `.venv` the same way: `install.sh` runs the launchers with it, and without `--system-site-packages` there is no tray icon or KDE hotkey. Manage or delete downloaded models under **Settings → Advanced → Offline AI**.
 
+## Without the popup and tray
+
+`get.sh --no-gui` installs the `vinopop` command alone: `summarize`, `rewrite`, `explain`, `translate`, `describe` and `ocr`. It sets up the AI venv, since each of those needs it, and skips the desktop packages, `vinopop-gui`, the app menu entry and autostart. From a clone, use `bash install.sh --no-gui`.
+
+Upgrades keep it that way. `vinopop-upgrade --gui` adds the popup and tray, and `vinopop-upgrade --no-gui` removes them from an install that has them.
+
+The answer goes to stdout, and progress and warnings to stderr. The first command that needs the model asks before downloading it; in a script, pass `--download`. Exit codes are `0` when it worked, `1` when it failed and `2` when the command was wrong.
+
 ## Immutable distros
 
 - **Fedora Atomic (Silverblue, Kinoite, Bazzite):** Layer missing system packages on the host (not inside a toolbox, since autostart runs on the host). `install.sh` prints the `rpm-ostree install` command if anything is missing. Reboot, then re-run `install.sh`. For offline AI, create a venv with `python3 -m venv --system-site-packages .venv` and install `requirements-ai.txt` inside it; `install.sh` picks up `.venv` automatically.
