@@ -111,6 +111,14 @@ def _plugins_for(text: str, ctype: ContentType, editable: bool) -> list[Plugin]:
     return plugins
 
 
+def _theme_pref(settings: Any) -> str:
+    """The theme as vinopop-gui takes it (SettingsStore::theme_pref in gui/src/state.rs)."""
+    theme = str(settings.get("theme") or "dark")
+    if theme == "system" and settings.get("system_colors"):
+        return "system-colors"
+    return theme
+
+
 class _PopupVisibilityProxy:
     """Minimal compatibility shim for `popup.win.get_visible()`."""
 
@@ -354,7 +362,7 @@ class PopupWindow:
                 "icon_style": str(settings.get("icon_style") or "color"),
                 "initial_grace_ms": self._initial_grace_ms,
                 "leave_grace_ms": self._leave_grace_ms,
-                "theme": str(settings.get("theme") or "dark"),
+                "theme": _theme_pref(settings),
             }
         )
         with self._state_lock:

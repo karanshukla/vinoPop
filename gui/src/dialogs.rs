@@ -176,20 +176,22 @@ impl eframe::App for ConfirmRunApp {
 
 pub fn run_confirm_run() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
     let cmd = serde_json::from_str::<ConfirmRunInput>(&buf)
         .map(|i| i.command)
         .unwrap_or_else(|_| buf.trim().to_owned());
-    let app_title_bar = window::app_title_bar();
+    let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let options = standard_options(APP_ID, [560.0, 260.0], [360.0, 220.0], app_title_bar);
     match eframe::run_native(
         "Run in terminal",
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
-            Ok(Box::new(ConfirmRunApp::new(cmd, &theme_pref)))
+            let mut window = ConfirmRunApp::new(cmd, &theme_pref);
+            window.chrome.app_title_bar = app_title_bar;
+            Ok(Box::new(window))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,
@@ -341,25 +343,23 @@ impl eframe::App for PinSnippetApp {
 
 pub fn run_pin_snippet() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
     let input = serde_json::from_str::<PinSnippetInput>(&buf).unwrap_or(PinSnippetInput {
         text: buf.trim().to_owned(),
         default_name: String::new(),
     });
-    let app_title_bar = window::app_title_bar();
+    let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let options = standard_options(APP_ID, [480.0, 320.0], [340.0, 260.0], app_title_bar);
     match eframe::run_native(
         "Pin as snippet",
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
-            Ok(Box::new(PinSnippetApp::new(
-                input.text,
-                input.default_name,
-                &theme_pref,
-            )))
+            let mut window = PinSnippetApp::new(input.text, input.default_name, &theme_pref);
+            window.chrome.app_title_bar = app_title_bar;
+            Ok(Box::new(window))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,
@@ -987,7 +987,7 @@ impl eframe::App for AskPlaceholdersApp {
 
 pub fn run_ask_placeholders() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let mut buf = String::new();
     let _ = io::stdin().read_to_string(&mut buf);
     let input = match serde_json::from_str::<AskPlaceholdersInput>(&buf) {
@@ -997,7 +997,7 @@ pub fn run_ask_placeholders() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let app_title_bar = window::app_title_bar();
+    let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let h = (140.0 + (input.fields.len().max(1) as f32) * 48.0).min(480.0);
     let options = standard_options(APP_ID, [460.0, h], [340.0, 180.0], app_title_bar);
     match eframe::run_native(
@@ -1005,7 +1005,9 @@ pub fn run_ask_placeholders() -> ExitCode {
         options,
         Box::new(move |cc| {
             install_theme(&cc.egui_ctx, &theme_pref);
-            Ok(Box::new(AskPlaceholdersApp::new(input.fields, &theme_pref)))
+            let mut window = AskPlaceholdersApp::new(input.fields, &theme_pref);
+            window.chrome.app_title_bar = app_title_bar;
+            Ok(Box::new(window))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,

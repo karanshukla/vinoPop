@@ -155,6 +155,32 @@ mod tests {
     }
 
     #[test]
+    fn the_system_title_bar_is_off_until_chosen_and_kept() {
+        let (_dir, mut store) = temp_store();
+        assert!(!store.system_title_bar());
+        store.set_bool("system_title_bar", true);
+        store.save().unwrap();
+        assert!(SettingsStore::load_from(store.path.clone()).system_title_bar());
+    }
+
+    #[test]
+    fn system_colors_and_the_theme_never_disagree() {
+        let (_dir, mut store) = temp_store();
+        assert_eq!(store.theme_pref(), "dark");
+        store.set_system_colors(true);
+        assert_eq!(store.get_str("theme", ""), "system");
+        assert_eq!(store.theme_pref(), crate::state::SYSTEM_COLORS);
+        store.set_theme("light");
+        assert_eq!(store.theme_pref(), "light");
+        store.set_theme("system");
+        assert_eq!(
+            store.theme_pref(),
+            "system",
+            "a pinned theme turned them off"
+        );
+    }
+
+    #[test]
     fn plugins_window_renders_all_tabs() {
         let (_dir, store) = temp_store();
         for tab in PluginTab::ALL {

@@ -66,6 +66,8 @@ Configured options are saved to `~/.config/vinopop/settings.json`. Only keys you
 | `editable_atspi_listener_enabled` | `false` | Use AT-SPI for editable detection and selection geometry. |
 | `popup_anchor_to_selection` | `true` | Anchor popup to selection box (requires AT-SPI). |
 | `theme` | `dark` | UI theme: `dark`, `light`, or `system`. |
+| `system_title_bar` | `false` | Use the desktop's title bar and window buttons on vinoPop's windows. |
+| `system_colors` | `false` | With `theme` set to `system`, use KDE's color scheme, or another desktop's accent color. |
 | `popup_button_size` | `22` | Popup button size in pixels. |
 | `max_popup_buttons` | `24` | Maximum buttons shown in the popup. |
 | `popup_overflow_mode` | `expand` | Row overflow behavior: `expand`, `wrap`, or `cap`. |

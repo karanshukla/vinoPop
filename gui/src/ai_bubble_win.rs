@@ -426,7 +426,7 @@ impl eframe::App for AiBubbleApp {
 
 pub fn run() -> ExitCode {
     let store = SettingsStore::load();
-    let theme_pref = store.get_str("theme", "dark");
+    let theme_pref = store.theme_pref();
     let state = Arc::new(Mutex::new(BubbleState::default()));
 
     // Read the first init line synchronously if available so we know initial position & title.
@@ -486,7 +486,7 @@ pub fn run() -> ExitCode {
         .ok()
         .map(|s| (s.pos, s.title.clone()))
         .unwrap_or((None, "vinoPop AI".to_owned()));
-    let app_title_bar = window::app_title_bar();
+    let app_title_bar = window::app_title_bar_unless(store.system_title_bar());
     let options = fixed_window_options(APP_ID, [520.0, 340.0], init_pos, app_title_bar);
     match eframe::run_native(
         &win_title,
@@ -496,7 +496,9 @@ pub fn run() -> ExitCode {
             if let Ok(mut st) = state.lock() {
                 st.egui_ctx = Some(cc.egui_ctx.clone());
             }
-            Ok(Box::new(AiBubbleApp::with_theme(state, &theme_pref)))
+            let mut window = AiBubbleApp::with_theme(state, &theme_pref);
+            window.chrome.app_title_bar = app_title_bar;
+            Ok(Box::new(window))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,
