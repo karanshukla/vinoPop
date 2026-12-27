@@ -17,7 +17,7 @@ Based on [LinuxPop](https://github.com/GaimsDevSoftware/linuxpop) by Robert Berg
 - Reads text out of any part of the screen (OCR).
 - Keeps a clipboard history, with pinned entries and snippets.
 - Takes plugins. Write one in Python, or build an action without code.
-- Stays offline unless you click something that goes online, like a web search. No telemetry.
+- Stays offline unless you click something that goes online, like a web search, or turn on update reminders. No telemetry.
 
 ## Install
 

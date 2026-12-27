@@ -6,6 +6,7 @@ Your selections, clipboard history, and snippets stay on your machine. vinoPop r
 
 Network requests happen only for explicit online actions:
 - Web search and URL-opening actions.
+- Update checks: **Check for updates**, or once a day after you turn on **Remind me about updates** (off by default). It's one anonymous request to GitHub, and a build from source never makes the daily one.
 - The one-time AI model download from Hugging Face (on first AI action, or at startup if opted in).
 
 Only `http`, `https`, `ftp`, and `mailto` links are passed to your browser or mail client. Custom URI schemes (`steam:`, `vscode:`, etc.) are rejected, and `file://` links open the containing folder instead of executing the file.

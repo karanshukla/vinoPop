@@ -7,6 +7,7 @@
   "ai_prefetch_model": false,
   "auto_hide_initial_ms": 6500,
   "auto_hide_leave_ms": 4000,
+  "auto_update": false,
   "blocklist_patterns": [],
   "clipboard_history_enabled": true,
   "clipboard_history_images": true,
@@ -52,5 +53,6 @@
   "translate_target_lang": "en",
   "tray_icon_style": "color",
   "tray_idle_minutes": 0,
-  "trigger_blocklist_patterns": []
+  "trigger_blocklist_patterns": [],
+  "update_reminders": false
 }

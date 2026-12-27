@@ -73,6 +73,10 @@ FIRST_RUN_MARKERS = (
 LOG_MAX_BYTES = 512_000
 LOG_BACKUP_COUNT = 3
 TRAY_POLL_MS = 200
+# After login has settled, then hourly: a laptop sleeps through a daily timer.
+REMIND_FIRST_MS = 60_000
+REMIND_EVERY_MS = 60 * 60 * 1000
+RESTART_RETRY_MS = 60_000
 PLUGIN_RELOAD_DEBOUNCE_MS = 400
 WELCOME_DELAY_MS = 800
 ELECTRON_PASTE_COMMIT_S = 0.08
@@ -284,6 +288,7 @@ class App:
         self._settings_dialog = None
         self._plugin_dialog = None
         self._prefetch_thread: threading.Thread | None = None
+        self._remind_thread: threading.Thread | None = None
 
         if bool(self.settings.get("show_on_selection")):
             self._start_watcher()
@@ -299,6 +304,65 @@ class App:
         if not self._maybe_first_run() and show_settings:
             loop.idle_add(self.open_settings)
         self._maybe_prefetch_model()
+        loop.timeout_add(REMIND_FIRST_MS, self._first_reminder)
+
+    def _first_reminder(self) -> bool:
+        self._remind_of_updates()
+        loop.timeout_add(REMIND_EVERY_MS, self._remind_of_updates)
+        return False
+
+    def _remind_of_updates(self) -> bool:
+        """Look for a release off the main thread, if Settings has it on."""
+        busy = self._remind_thread is not None and self._remind_thread.is_alive()
+        if self.settings.get("update_reminders") and not busy:
+            self._remind_thread = threading.Thread(
+                target=self._look_for_update,
+                args=(bool(self.settings.get("auto_update")),),
+                daemon=True,
+                name="vinopop-update",
+            )
+            self._remind_thread.start()
+        return True
+
+    def _look_for_update(self, auto: bool) -> None:
+        from core import update, update_reminder
+
+        tag = update_reminder.look(__version__)
+        if tag is None:
+            return
+        upgrade = update.upgrade_command() if auto else None
+        if upgrade is not None and update_reminder.first("tried", tag):
+            try:
+                update_reminder.install(tag, upgrade)
+            except (OSError, RuntimeError) as exc:
+                log.warning("automatic update to %s failed: %s", tag, exc)
+            else:
+                log.info("installed %s", tag)
+                loop.idle_add(self._restart_when_idle)
+                return
+        if update_reminder.first("notified", tag):
+            _notify(f"vinoPop {tag} is available", "See what's new in Settings > About.")
+
+    def _restart_when_idle(self) -> bool:
+        """Start the installed update once nothing is on screen or running."""
+        if self._in_use():
+            loop.timeout_add(RESTART_RETRY_MS, self._restart_when_idle)
+        else:
+            self.restart()
+        return False
+
+    def _in_use(self) -> bool:
+        if self.popup.visible or _ocr_busy.locked() or _popup_prep.locked():
+            return True
+        # Only what is already imported can be running.
+        bubble = sys.modules.get("ui.ai_bubble")
+        models = sys.modules.get("vino_ai.models")
+        tts = sys.modules.get("vino_ai.tts")
+        return bool(
+            (bubble and bubble.any_open())
+            or (models and models.downloading())
+            or (tts and tts.speaking())
+        )
 
     def _maybe_prefetch_model(self) -> None:
         """Start the background model download, once, if the user said yes

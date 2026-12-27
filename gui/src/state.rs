@@ -14,9 +14,10 @@ pub const APP_ID: &str = "io.github.karanshukla.vinoPop";
 pub const SETTINGS_VERSION: i64 = 1;
 pub const VERSION_KEY: &str = "_settings_version";
 
-/// Version string stamped at release build time, or the crate version.
+/// The version release CI stamps, or `dev`: a build from source is never
+/// offered a release.
 pub fn app_version() -> &'static str {
-    option_env!("VINOPOP_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+    option_env!("VINOPOP_VERSION").unwrap_or("dev")
 }
 
 pub fn config_dir() -> PathBuf {
