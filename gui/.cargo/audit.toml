@@ -1,0 +1,7 @@
+[advisories]
+ignore = [
+    # Fixed in zbus 6.9 only, and accesskit_unix 0.24 still needs zbus 5: a local
+    # peer can cut the window's accessibility connection off from the bus.
+    # Remove once accesskit_unix moves to zbus 6 (checked 2026-12-27).
+    "RUSTSEC-2026-0724",
+]
