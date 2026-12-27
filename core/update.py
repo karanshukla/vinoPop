@@ -1,7 +1,8 @@
 """Check for a newer release and install it, for Settings' Updates row.
 
-Nothing goes online until the user clicks Check for updates: one anonymous
-GET to GitHub's releases API. Installing runs ``vinopop-upgrade``, the copy of
+Nothing goes online until the user clicks Check for updates or turns
+`update_reminders` on (core/update_reminder.py): one anonymous GET to
+GitHub's releases API. Installing runs ``vinopop-upgrade``, the copy of
 ``get.sh`` the release installer leaves in ``~/.local/bin``. A checkout has
 none, and Settings points at the release page instead. The same steps as
 vino-ui's About row (karanshukla/vinoUserInterface, src/update.rs).
@@ -51,8 +52,9 @@ def latest_tag(payload: str) -> str | None:
     return tag if isinstance(tag, str) and _TAG.match(tag) else None
 
 
-def fetch_latest(timeout: float = 10.0) -> str:
-    """The newest full release's tag. Raises RuntimeError with a sentence for the row."""
+def fetch_latest(timeout: float = 10.0) -> tuple[str, str]:
+    """The newest full release's tag and notes. Raises RuntimeError with a
+    sentence for the row."""
     request = urllib.request.Request(API_URL, headers={"Accept": "application/vnd.github+json"})
     try:
         # A fixed https URL.
@@ -63,7 +65,8 @@ def fetch_latest(timeout: float = 10.0) -> str:
     tag = latest_tag(payload)
     if tag is None:
         raise RuntimeError("No release found in GitHub response.")
-    return tag
+    notes = json.loads(payload).get("body")
+    return tag, notes if isinstance(notes, str) else ""
 
 
 def upgrade_command() -> Path | None:
@@ -74,7 +77,7 @@ def upgrade_command() -> Path | None:
 
 def install(tag: str, upgrade: Path) -> None:
     """Run the upgrade for ``tag``. Raises RuntimeError with the installer's reason."""
-    env = dict(os.environ, VINO_UPDATE_TAG=tag)
+    env = dict(os.environ, VINO_UPDATE_TAG=tag, VINO_UPDATE_UNATTENDED="1")
     # Our own installer, no shell.
     result = subprocess.run(  # nosec B603
         [str(upgrade)],

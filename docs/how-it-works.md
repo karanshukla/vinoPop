@@ -102,6 +102,8 @@ Lists and objects are given as JSON. A value of the wrong type is refused, but t
 | `ai_load_timeout_seconds` | `120` | Seconds before timing out a device load and falling back. |
 | `ocr_describe_images` | `false` | Offer or run AI image descriptions on OCR captures. |
 | `show_welcome_dialog` | `true` | Show the onboarding tour on first run. |
+| `update_reminders` | `false` | Check GitHub for a new release once a day and show one notification for it. |
+| `auto_update` | `false` | With `update_reminders` on, install the new release too, then restart when the popup is closed. Release installs only. |
 | `icon_style` | `color` | Button icon style: `color` or `glyph`. |
 | `popup_text_labels` | `false` | Show action names instead of icons in the popup. |
 | `tray_icon_style` | `color` | Tray icon style: `color`, `light`, or `dark`. |
@@ -109,7 +111,7 @@ Lists and objects are given as JSON. A value of the wrong type is refused, but t
 
 ### Why the defaults are what they are
 
-- **Privacy switches are opt-in:** `double_click_popup_enabled`, `snippet_triggers_enabled`, `snippet_shell_enabled`, and `ai_prefetch_model` are off by default. `ai_prefetch_model` only triggers when `ai_prefetch_asked` is also `true`.
+- **Privacy switches are opt-in:** `double_click_popup_enabled`, `snippet_triggers_enabled`, `snippet_shell_enabled`, `ai_prefetch_model`, `update_reminders`, and `auto_update` are off by default. `ai_prefetch_model` only triggers when `ai_prefetch_asked` is also `true`.
 - **Hotkeys:** `clipboard_hotkey` uses `super+shift+v` to avoid clashing with Klipper. `hotkey_use_polling` avoids WM grab bugs (such as Cinnamon swallowing `Shift+Super` first presses). `popup_force_all_modifier` is empty by default so it doesn't collide with desktop drag shortcuts.
 - **AT-SPI:** `editable_atspi_listener_enabled` is off by default and hidden from the Settings UI due to stability issues with `xapp-sn-watcher` on Cinnamon; modifier + double-click covers the main editable-field use case.
 

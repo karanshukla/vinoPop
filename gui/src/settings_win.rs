@@ -326,7 +326,11 @@ impl SettingsWindow {
                                 page.title(),
                                 page.title(),
                                 self.page == page,
-                                None,
+                                if page == SettingsPage::About {
+                                    self.updater.available()
+                                } else {
+                                    None
+                                },
                             )
                             .clicked()
                             {
@@ -422,6 +426,9 @@ impl SettingsWindow {
                 });
             });
 
+        // The daemon installs: it knows when nothing is in use.
+        let reminders = self.store.get_bool("update_reminders", false);
+        vino_ui::about::remind(&ctx, &mut self.updater, reminders, false);
         self.show_text_modal(&ctx);
         self.notify_daemon_when_due(&ctx);
         if let Some((tone, ref msg)) = self.status_toast
@@ -1090,6 +1097,13 @@ impl SettingsWindow {
         ];
         widgets::columns(ui, |ui, col| match col {
             Column::Left => {
+                let mut reminders = self.store.get_bool("update_reminders", false);
+                let mut install = self.store.get_bool("auto_update", false);
+                if vino_ui::about::updates_group(ui, &self.updater, &mut reminders, &mut install) {
+                    self.store.set_bool("update_reminders", reminders);
+                    self.store.set_bool("auto_update", install);
+                    self.save_and_notify();
+                }
                 widgets::group_label(ui, "Offline AI");
                 widgets::group(ui, |ui| {
                     let cur_dev = self.store.get_str("ai_device", "auto");

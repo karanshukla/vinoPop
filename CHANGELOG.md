@@ -10,6 +10,15 @@ hand-refined. The release workflow reads its notes from here, so edits stick.
 
 ## [Unreleased]
 
+### ✨ Added
+
+- Settings > Advanced can remind you about updates once a day, and install them too. Both are off by default, and a build from source is never touched.
+- About shows what changed in the new release.
+
+### 🐛 Fixed
+
+- The settings window of a build from source says `dev`. It used to give a release version, so **Check for updates** could install a release over it.
+
 ## [1.11.0] - 2026-12-25
 
 ### ✨ Added

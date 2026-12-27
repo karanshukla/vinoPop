@@ -10,6 +10,7 @@ import json
 import logging
 import subprocess
 import threading
+import weakref
 from collections.abc import Callable
 from typing import Any
 
@@ -58,6 +59,14 @@ class _RunSink:
             self._bubble.push_done(text=text, error=error, warning=warning)
 
 
+_bubbles: weakref.WeakSet[ResultBubble] = weakref.WeakSet()
+
+
+def any_open() -> bool:
+    """Whether an answer is on screen, finished or not."""
+    return any(bubble.is_open() for bubble in list(_bubbles))
+
+
 class ResultBubble:
     """Streams AI results to a `vinopop-gui ai-bubble` subprocess."""
 
@@ -79,6 +88,7 @@ class ResultBubble:
         self._closed = False
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
+        _bubbles.add(self)
         self.keep_open = False
 
     def start(self) -> None:
@@ -118,6 +128,9 @@ class ResultBubble:
             daemon=True,
             name="vinopop-bubble-events",
         ).start()
+
+    def is_open(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
 
     def _send(self, msg: dict[str, Any]) -> None:
         with self._lock:
