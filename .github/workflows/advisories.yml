@@ -1,0 +1,32 @@
+name: Advisories
+
+# Known advisories in the settings window's locked crates. Daily and on lock
+# changes on main, not on PRs: an advisory published today would otherwise
+# fail every open PR.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "gui/Cargo.lock"
+      - "gui/.cargo/audit.toml"
+      - ".github/workflows/advisories.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+        working-directory: gui
