@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use vino_ui::a11y;
 use vino_ui::eframe::{self, egui};
 use vino_ui::icons::Icon;
-use vino_ui::widgets::{self, Button, ChipKind, Column, Dialog, Row, Slider, TextField, Tone};
+use vino_ui::widgets::{
+    self, Button, ChipKind, Column, Dialog, Edge, Row, Slider, TextField, Tone,
+};
 use vino_ui::{App as VinoApp, logo, theme, update, window};
 
 use crate::state::{
@@ -49,6 +51,18 @@ impl SettingsPage {
         SettingsPage::Appearance,
         SettingsPage::About,
     ];
+
+    const MAIN: [SettingsPage; 7] = [
+        SettingsPage::Activation,
+        SettingsPage::Clipboard,
+        SettingsPage::Filters,
+        SettingsPage::Plugins,
+        SettingsPage::SearchTerminal,
+        SettingsPage::Advanced,
+        SettingsPage::Debug,
+    ];
+
+    const FOOTER: [SettingsPage; 2] = [SettingsPage::Appearance, SettingsPage::About];
 
     pub fn parse(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
@@ -300,45 +314,92 @@ impl SettingsWindow {
             egui::Panel::left("settings_sidebar")
                 .exact_size(widgets::sidebar_width(win_w))
                 .resizable(false)
+                .show_separator_line(false)
                 .frame(widgets::sidebar_frame(p))
                 .show(ui, |ui| {
-                    widgets::sidebar_brand(
-                        ui,
-                        Some(logo::pop),
-                        "vinoPop",
-                        "Actions for selected text",
-                    );
+                    egui::Panel::bottom("sidebar-foot")
+                        .show_separator_line(false)
+                        .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                            top: 8,
+                            ..egui::Margin::ZERO
+                        }))
+                        .show(ui, |ui| {
+                            let rect = ui.available_rect_before_wrap();
+                            ui.painter().hline(
+                                rect.x_range(),
+                                ui.cursor().top(),
+                                egui::Stroke::new(1.0, p.rule),
+                            );
+                            ui.add_space(6.0);
+                            ui.vertical(|ui| {
+                                a11y::tab_list(ui, "App");
+                                for page in SettingsPage::FOOTER {
+                                    if widgets::nav_item(
+                                        ui,
+                                        page.icon(),
+                                        page.title(),
+                                        page.title(),
+                                        self.page == page,
+                                        if page == SettingsPage::About {
+                                            self.updater.available()
+                                        } else {
+                                            None
+                                        },
+                                    )
+                                    .clicked()
+                                    {
+                                        self.page = page;
+                                    }
+                                }
+                            });
+                        });
+
+                    let brand = ui
+                        .scope(|ui| {
+                            widgets::sidebar_brand(
+                                ui,
+                                Some(logo::pop),
+                                "vinoPop",
+                                "Actions for selected text",
+                            );
+                        })
+                        .response
+                        .rect;
                     if app_title_bar {
                         let clip = ui.clip_rect();
-                        let brand_bottom = ui.min_rect().bottom();
                         window::drag(
                             ui,
-                            egui::Rect::from_x_y_ranges(clip.x_range(), clip.top()..=brand_bottom),
+                            egui::Rect::from_x_y_ranges(
+                                clip.x_range(),
+                                clip.top()..=brand.bottom(),
+                            ),
                             "brand",
                         );
                     }
                     ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        a11y::tab_list(ui, "Settings sections");
-                        for page in SettingsPage::ALL {
-                            if widgets::nav_item(
-                                ui,
-                                page.icon(),
-                                page.title(),
-                                page.title(),
-                                self.page == page,
-                                if page == SettingsPage::About {
-                                    self.updater.available()
-                                } else {
-                                    None
-                                },
-                            )
-                            .clicked()
-                            {
-                                self.page = page;
-                            }
-                        }
-                    });
+                    egui::ScrollArea::vertical()
+                        .id_salt("sidebar-nav")
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.vertical(|ui| {
+                                a11y::tab_list(ui, "Settings sections");
+                                for page in SettingsPage::MAIN {
+                                    if widgets::nav_item(
+                                        ui,
+                                        page.icon(),
+                                        page.title(),
+                                        page.title(),
+                                        self.page == page,
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        self.page = page;
+                                    }
+                                }
+                            });
+                        });
+                    widgets::panel_rule(ui, Edge::Left);
                 });
         } else {
             egui::Panel::top("settings_header")
