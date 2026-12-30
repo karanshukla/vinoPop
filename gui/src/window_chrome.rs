@@ -3,41 +3,29 @@
 use vino_ui::eframe::{self, egui, egui_glow};
 use vino_ui::{theme, window};
 
-use crate::state::SYSTEM_COLORS;
-
 /// Shared focus/theme/text-scale state held by standard desktop windows.
 pub struct ChromeState {
     pub app_title_bar: bool,
     pub kde_header: Option<theme::KdeHeader>,
     focused: bool,
     text_scale: Option<f32>,
-    theme_override: String,
 }
 
 impl ChromeState {
-    pub fn new(theme_override: &str) -> Self {
+    pub fn new() -> Self {
         Self {
             app_title_bar: window::app_title_bar(),
             kde_header: theme::kde_header(),
             focused: false,
             text_scale: None,
-            theme_override: theme_override.to_owned(),
         }
-    }
-
-    /// Apply [`crate::state::SettingsStore::theme_pref`].
-    pub fn apply_theme(&mut self, ctx: &egui::Context, pref: &str) {
-        self.theme_override = pref.to_owned();
-        apply_theme_pref(ctx, pref);
     }
 
     /// Sync desktop theme, KDE header colors, and text scale when regaining focus.
     pub fn sync_on_focus(&mut self, ctx: &egui::Context) {
         let now_focused = ctx.input(|i| i.focused);
         if now_focused && !self.focused {
-            if self.theme_override != "dark" && self.theme_override != "light" {
-                theme::follow_desktop(ctx);
-            }
+            theme::follow_desktop(ctx);
             self.kde_header = theme::kde_header();
             let scale = theme::desktop_text_scale();
             if scale != self.text_scale {
@@ -53,19 +41,23 @@ impl ChromeState {
     }
 }
 
-pub fn apply_theme_pref(ctx: &egui::Context, pref: &str) {
-    theme::use_system_colours(ctx, pref == SYSTEM_COLORS);
-    match pref {
-        "dark" => {
-            ctx.set_theme(egui::Theme::Dark);
-            theme::apply(ctx);
-        }
-        "light" => {
-            ctx.set_theme(egui::Theme::Light);
-            theme::apply(ctx);
-        }
-        _ => theme::follow_desktop(ctx),
+/// Parses a `theme_pref` string (`"system"`, `"light"`, `"dark"`,
+/// `"<mode>+colors"`, or legacy `"system-colors"`) into its independent
+/// [`theme::ThemeMode`] and `system_colors` flag.
+pub fn parse_theme_pref(pref: &str) -> (theme::ThemeMode, bool) {
+    if pref == "system-colors" {
+        return (theme::ThemeMode::System, true);
     }
+    if let Some(mode) = pref.strip_suffix("+colors") {
+        return (theme::ThemeMode::parse(mode), true);
+    }
+    (theme::ThemeMode::parse(pref), false)
+}
+
+pub fn apply_theme_pref(ctx: &egui::Context, pref: &str) {
+    let (mode, system_colors) = parse_theme_pref(pref);
+    theme::use_mode(ctx, mode);
+    theme::use_system_colours(ctx, system_colors);
 }
 
 /// Standard VinoUI `NativeOptions` for a desktop window (Settings, Plugins, Clipboard, etc.).

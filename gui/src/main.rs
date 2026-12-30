@@ -202,19 +202,42 @@ mod tests {
     }
 
     #[test]
-    fn system_colors_and_the_theme_never_disagree() {
+    fn system_colors_and_theme_mode_are_independent() {
         let (_dir, mut store) = temp_store();
-        assert_eq!(store.theme_pref(), "dark");
+        assert_eq!(store.theme_pref(), "system");
         store.set_system_colors(true);
         assert_eq!(store.get_str("theme", ""), "system");
-        assert_eq!(store.theme_pref(), crate::state::SYSTEM_COLORS);
+        assert_eq!(store.theme_pref(), "system+colors");
         store.set_theme("light");
-        assert_eq!(store.theme_pref(), "light");
-        store.set_theme("system");
+        assert!(store.system_colors());
+        assert_eq!(store.theme_pref(), "light+colors");
+        store.set_theme("dark");
+        assert!(store.system_colors());
+        assert_eq!(store.theme_pref(), "dark+colors");
+        store.set_system_colors(false);
+        assert_eq!(store.get_str("theme", ""), "dark");
+        assert_eq!(store.theme_pref(), "dark");
+
+        use crate::window_chrome::parse_theme_pref;
         assert_eq!(
-            store.theme_pref(),
-            "system",
-            "a pinned theme turned them off"
+            parse_theme_pref("system"),
+            (theme::ThemeMode::System, false)
+        );
+        assert_eq!(
+            parse_theme_pref("system+colors"),
+            (theme::ThemeMode::System, true)
+        );
+        assert_eq!(
+            parse_theme_pref("system-colors"),
+            (theme::ThemeMode::System, true)
+        );
+        assert_eq!(
+            parse_theme_pref("light+colors"),
+            (theme::ThemeMode::Light, true)
+        );
+        assert_eq!(
+            parse_theme_pref("dark+colors"),
+            (theme::ThemeMode::Dark, true)
         );
     }
 
@@ -391,9 +414,9 @@ mod tests {
         store.save().unwrap();
 
         let mut reloaded = SettingsStore::load_from(store.path.clone());
-        assert_eq!(reloaded.get_str("theme", "dark"), "light");
+        assert_eq!(reloaded.get_str("theme", "system"), "light");
         reloaded.reset_to_defaults();
-        assert_eq!(reloaded.get_str("theme", "dark"), "dark");
+        assert_eq!(reloaded.get_str("theme", "system"), "system");
         assert_eq!(
             reloaded.get_string_list("plugin_order"),
             vec!["copy".to_owned(), "search".to_owned()]

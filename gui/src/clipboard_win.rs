@@ -107,7 +107,7 @@ pub struct ClipboardWindow {
 }
 
 impl ClipboardWindow {
-    pub fn new(payload: ClipboardPayload, theme_pref: &str) -> Self {
+    pub fn new(payload: ClipboardPayload, _theme_pref: &str) -> Self {
         let tab = if payload
             .initial_tab
             .as_deref()
@@ -124,7 +124,7 @@ impl ClipboardWindow {
             search: String::new(),
             selected_idx: 0,
             result: None,
-            chrome: ChromeState::new(theme_pref),
+            chrome: ChromeState::new(),
             editor: None,
             show_guide: false,
         }

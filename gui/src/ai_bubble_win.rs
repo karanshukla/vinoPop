@@ -182,13 +182,13 @@ impl AiBubbleApp {
         Self::with_theme(state, "dark")
     }
 
-    pub fn with_theme(state: Arc<Mutex<BubbleState>>, theme_pref: &str) -> Self {
+    pub fn with_theme(state: Arc<Mutex<BubbleState>>, _theme_pref: &str) -> Self {
         Self {
             state,
             emitted: Vec::new(),
             copied_feedback: false,
             closed_emitted: false,
-            chrome: ChromeState::new(theme_pref),
+            chrome: ChromeState::new(),
         }
     }
 

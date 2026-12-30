@@ -251,11 +251,10 @@ pub struct PluginManagerWindow {
 
 impl PluginManagerWindow {
     pub fn new(tab: Option<PluginTab>, store: SettingsStore) -> Self {
-        let theme_pref = store.theme_pref();
         let mut win = Self {
             tab: tab.unwrap_or(PluginTab::Available),
             store,
-            chrome: ChromeState::new(&theme_pref),
+            chrome: ChromeState::new(),
             manifest: Vec::new(),
             installed_files: Vec::new(),
             recipes: Vec::new(),

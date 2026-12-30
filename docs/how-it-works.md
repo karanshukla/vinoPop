@@ -76,9 +76,9 @@ Lists and objects are given as JSON. A value of the wrong type is refused, but t
 | `ai_idle_unload_minutes` | `5` | Unload LLM and voice after idle minutes (`0` keeps loaded). |
 | `editable_atspi_listener_enabled` | `false` | Use AT-SPI for editable detection and selection geometry. |
 | `popup_anchor_to_selection` | `true` | Anchor popup to selection box (requires AT-SPI). |
-| `theme` | `dark` | UI theme: `dark`, `light`, or `system`. |
+| `theme` | `system` | UI theme: `system`, `light`, or `dark`. |
 | `system_title_bar` | `false` | Use the desktop's title bar and window buttons on vinoPop's windows. |
-| `system_colors` | `false` | With `theme` set to `system`, use KDE's color scheme, or another desktop's accent color. |
+| `system_colors` | `false` | Use KDE's color scheme, or another desktop's accent color, independent of `theme`. |
 | `popup_button_size` | `22` | Popup button size in pixels. |
 | `max_popup_buttons` | `24` | Maximum buttons shown in the popup. |
 | `popup_overflow_mode` | `expand` | Row overflow behavior: `expand`, `wrap`, or `cap`. |
