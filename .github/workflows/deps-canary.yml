@@ -67,7 +67,11 @@ jobs:
 
       # Known CVEs in what this resolved to. Audits the installed set, so it
       # covers transitive deps without a second resolve.
+      # CVE-2026-137940: Pillow's ImageMath crashes on INT32_MIN / -1. No fixed
+      # Pillow yet, and neither vinoPop nor its AI packages use ImageMath. Remove
+      # once a Pillow after 13.0.0 fixes it (checked 2026-12-30).
       - name: pip-audit
         run: |
           uv pip freeze > installed.txt
-          uvx pip-audit --strict --disable-pip --no-deps -r installed.txt
+          uvx pip-audit --strict --disable-pip --no-deps -r installed.txt \
+            --ignore-vuln CVE-2026-137940
