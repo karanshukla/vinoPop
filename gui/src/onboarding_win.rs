@@ -28,13 +28,12 @@ pub struct OnboardingWindow {
 
 impl OnboardingWindow {
     pub fn new(store: SettingsStore) -> Self {
-        let theme_pref = store.theme_pref();
         let download_ai = store.get_bool("ai_prefetch_model", false);
         Self {
             store,
             download_ai,
             dont_show_again: true,
-            chrome: ChromeState::new(&theme_pref),
+            chrome: ChromeState::new(),
         }
     }
 

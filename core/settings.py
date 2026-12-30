@@ -26,7 +26,7 @@ CONFIG_PATH = CONFIG_DIR / "settings.json"
 # docs/how-it-works.md#settings describes every key and why its default is what
 # it is; tests/test_settings_docs.py fails when a key is missing there.
 DEFAULTS: dict[str, Any] = {
-    "theme": "dark",
+    "theme": "system",
     "popup_button_size": 22,
     "show_on_selection": True,
     "double_click_popup_enabled": False,

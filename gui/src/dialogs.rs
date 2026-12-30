@@ -43,12 +43,12 @@ pub struct ConfirmRunApp {
 }
 
 impl ConfirmRunApp {
-    pub fn new(command: String, theme_pref: &str) -> Self {
+    pub fn new(command: String, _theme_pref: &str) -> Self {
         Self {
             command,
             editing: false,
             result: None,
-            chrome: ChromeState::new(theme_pref),
+            chrome: ChromeState::new(),
         }
     }
 
@@ -232,14 +232,14 @@ pub struct PinSnippetApp {
 }
 
 impl PinSnippetApp {
-    pub fn new(preview: String, default_name: String, theme_pref: &str) -> Self {
+    pub fn new(preview: String, default_name: String, _theme_pref: &str) -> Self {
         Self {
             preview,
             name: default_name,
             trigger: String::new(),
             category: String::new(),
             result: None,
-            chrome: ChromeState::new(theme_pref),
+            chrome: ChromeState::new(),
         }
     }
 
@@ -842,7 +842,7 @@ pub struct AskPlaceholdersApp {
 }
 
 impl AskPlaceholdersApp {
-    pub fn new(fields: Vec<AskField>, theme_pref: &str) -> Self {
+    pub fn new(fields: Vec<AskField>, _theme_pref: &str) -> Self {
         Self {
             fields: fields
                 .into_iter()
@@ -851,7 +851,7 @@ impl AskPlaceholdersApp {
                     (f, first)
                 })
                 .collect(),
-            chrome: ChromeState::new(theme_pref),
+            chrome: ChromeState::new(),
             submitted: None,
         }
     }

@@ -27,7 +27,7 @@ def store(tmp_path, monkeypatch):
 def test_reading_prints_the_value_alone_and_writes_nothing(store, capsys):
     path, sent = store
     assert settings_cli.main(["theme"]) == 0
-    assert capsys.readouterr().out == "dark\n"
+    assert capsys.readouterr().out == "system\n"
     assert not path.exists() and sent == []
 
 

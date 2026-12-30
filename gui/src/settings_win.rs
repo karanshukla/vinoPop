@@ -17,34 +17,36 @@ use vino_ui::widgets::{self, Button, ChipKind, Column, Dialog, Row, Slider, Text
 use vino_ui::{App as VinoApp, logo, theme, update, window};
 
 use crate::state::{
-    self, APP_ID, SYSTEM_COLORS, SettingsStore, autostart_exec, autostart_file_path, data_dir,
-    dir_size_bytes, format_bytes, launcher_argv, log_file_path, open_with_xdg, trigger_daemon,
+    self, APP_ID, SettingsStore, autostart_exec, autostart_file_path, data_dir, dir_size_bytes,
+    format_bytes, launcher_argv, log_file_path, open_with_xdg, trigger_daemon,
 };
-use crate::window_chrome::{ChromeState, combo_list, install_theme, standard_options};
+use crate::window_chrome::{
+    ChromeState, apply_theme_pref, combo_list, install_theme, standard_options,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsPage {
     Activation,
-    Appearance,
     Clipboard,
     Filters,
     Plugins,
     SearchTerminal,
     Advanced,
     Debug,
+    Appearance,
     About,
 }
 
 impl SettingsPage {
     pub const ALL: [SettingsPage; 9] = [
         SettingsPage::Activation,
-        SettingsPage::Appearance,
         SettingsPage::Clipboard,
         SettingsPage::Filters,
         SettingsPage::Plugins,
         SettingsPage::SearchTerminal,
         SettingsPage::Advanced,
         SettingsPage::Debug,
+        SettingsPage::Appearance,
         SettingsPage::About,
     ];
 
@@ -80,7 +82,7 @@ impl SettingsPage {
     pub fn icon(self) -> Icon {
         match self {
             Self::Activation => Icon::Keyboard,
-            Self::Appearance => Icon::Sliders,
+            Self::Appearance => Icon::Palette,
             Self::Clipboard => Icon::Clipboard,
             Self::Filters => Icon::Filter,
             Self::Plugins => Icon::Integration,
@@ -148,7 +150,6 @@ fn make_updater() -> update::Updater {
 
 impl SettingsWindow {
     pub fn new(page: Option<SettingsPage>, store: SettingsStore) -> Self {
-        let theme_pref = store.theme_pref();
         let autostart = autostart_file_path().is_file();
         let models_bytes = dir_size_bytes(&data_dir().join("models"));
         let models_size_label = if models_bytes == 0 {
@@ -159,7 +160,7 @@ impl SettingsWindow {
         Self {
             page: page.unwrap_or(SettingsPage::Activation),
             store,
-            chrome: ChromeState::new(&theme_pref),
+            chrome: ChromeState::new(),
             updater: make_updater(),
             autostart,
             recording_key: None,
@@ -680,30 +681,26 @@ impl SettingsWindow {
     }
 
     fn show_appearance(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
         widgets::columns(ui, |ui, col| match col {
             Column::Left => {
-                widgets::group_label(ui, "Theme & icons");
-                widgets::group(ui, |ui| {
-                    let themes = ["dark", "light", "system"];
-                    let cur = self.store.get_str("theme", "dark");
-                    let mut idx = themes.iter().position(|t| *t == cur).unwrap_or(0);
-                    Row::new("Theme")
-                        .help("Follow the desktop appearance or pin dark or light.")
-                        .show(ui, |ui, _| {
-                            if widgets::segmented(
-                                ui,
-                                "Theme",
-                                &mut idx,
-                                &[(0, "Dark"), (1, "Light"), (2, "System")],
-                            ) {
-                                let chosen = themes[idx];
-                                self.store.set_theme(chosen);
-                                self.chrome.apply_theme(&ctx, &self.store.theme_pref());
-                                self.save_and_notify();
-                            }
-                        });
+                let mut mode = theme::ThemeMode::parse(&self.store.get_str("theme", "system"));
+                let mut title_bar = self.store.system_title_bar();
+                let mut system_colors = self.store.system_colors();
+                if window::appearance_group(
+                    ui,
+                    &mut mode,
+                    &mut title_bar,
+                    &mut self.chrome.app_title_bar,
+                    &mut system_colors,
+                ) {
+                    self.store.set_theme(mode.as_str());
+                    self.store.set_bool("system_title_bar", title_bar);
+                    self.store.set_system_colors(system_colors);
+                    self.save_and_notify();
+                }
 
+                widgets::group_label(ui, "Popup icons");
+                widgets::group(ui, |ui| {
                     let styles = ["color", "glyph"];
                     let cur_style = self.store.get_str("icon_style", "color");
                     let mut style_idx = styles.iter().position(|s| *s == cur_style).unwrap_or(0);
@@ -741,22 +738,6 @@ impl SettingsWindow {
                             }
                         });
                 });
-                let mut title_bar = self.store.system_title_bar();
-                let had_colors = self.store.theme_pref() == SYSTEM_COLORS;
-                let mut colors = had_colors;
-                if window::desktop_group(
-                    ui,
-                    &mut title_bar,
-                    &mut self.chrome.app_title_bar,
-                    &mut colors,
-                ) {
-                    self.store.set_bool("system_title_bar", title_bar);
-                    if colors != had_colors {
-                        self.store.set_system_colors(colors);
-                        self.chrome.apply_theme(&ctx, &self.store.theme_pref());
-                    }
-                    self.save_and_notify();
-                }
             }
             Column::Right => {
                 widgets::group_label(ui, "Popup layout & tray");
@@ -1200,7 +1181,7 @@ impl SettingsWindow {
                                         .clicked()
                                     {
                                         self.store.reset_to_defaults();
-                                        self.chrome.apply_theme(ui.ctx(), "dark");
+                                        apply_theme_pref(ui.ctx(), &self.store.theme_pref());
                                         window::follow_title_bar(
                                             ui.ctx(),
                                             &mut self.chrome.app_title_bar,

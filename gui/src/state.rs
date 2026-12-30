@@ -161,10 +161,6 @@ pub fn open_with_xdg(target: &str) {
     });
 }
 
-/// [`SettingsStore::theme_pref`] for the System theme in the desktop's
-/// colours. `ui/popup.py` sends the same word.
-pub const SYSTEM_COLORS: &str = "system-colors";
-
 /// JSON-backed settings matching `core/settings.py`, preserving unknown keys on save.
 #[derive(Debug, Clone)]
 pub struct SettingsStore {
@@ -263,32 +259,30 @@ impl SettingsStore {
         self.get_bool("system_title_bar", false)
     }
 
-    /// The theme as `window_chrome::apply_theme_pref` takes it: `dark`,
-    /// `light`, `system`, or [`SYSTEM_COLORS`] for the desktop's colours too.
+    /// Whether the windows use the desktop's colour scheme / accent.
+    pub fn system_colors(&self) -> bool {
+        self.get_bool("system_colors", false)
+    }
+
+    /// The theme as `window_chrome::apply_theme_pref` takes it: `system`,
+    /// `light`, `dark`, or `<mode>+colors` when `system_colors` is enabled.
     pub fn theme_pref(&self) -> String {
-        let theme = self.get_str("theme", "dark");
-        if theme == "system" && self.get_bool("system_colors", false) {
-            SYSTEM_COLORS.to_owned()
+        let theme = self.get_str("theme", "system");
+        if self.system_colors() {
+            format!("{theme}+colors")
         } else {
             theme
         }
     }
 
-    /// Turns the desktop's colours on or off. They come with its light or
-    /// dark, so they bring the System theme with them.
+    /// Turns the desktop's colours on or off, independent of the light/dark mode.
     pub fn set_system_colors(&mut self, on: bool) {
         self.set_bool("system_colors", on);
-        if on {
-            self.set_str("theme", "system");
-        }
     }
 
-    /// Picks a theme. A pinned one turns the desktop's colours off.
+    /// Picks a light/dark/system theme mode, independent of `system_colors`.
     pub fn set_theme(&mut self, theme: &str) {
         self.set_str("theme", theme);
-        if theme != "system" {
-            self.set_bool("system_colors", false);
-        }
     }
 
     pub fn get_i64(&self, key: &str, default: i64) -> i64 {

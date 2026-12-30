@@ -49,7 +49,7 @@
   "system_title_bar": false,
   "terminal_confirm_run": true,
   "terminal_keep_open": true,
-  "theme": "dark",
+  "theme": "system",
   "translate_target_lang": "en",
   "tray_icon_style": "color",
   "tray_idle_minutes": 0,
