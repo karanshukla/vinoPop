@@ -12,8 +12,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use vino_ui::eframe::{self, egui};
-use vino_ui::icons::Icon;
-use vino_ui::widgets::{self, Button, Tone};
+use vino_ui::widgets::{self, Button, TextField, Tone};
 use vino_ui::{logo, theme, window};
 
 use crate::state::{APP_ID, SettingsStore};
@@ -171,7 +170,6 @@ impl BubbleState {
 pub struct AiBubbleApp {
     pub state: Arc<Mutex<BubbleState>>,
     pub emitted: Vec<BubbleEvent>,
-    copied_feedback: bool,
     closed_emitted: bool,
     chrome: ChromeState,
 }
@@ -186,7 +184,6 @@ impl AiBubbleApp {
         Self {
             state,
             emitted: Vec::new(),
-            copied_feedback: false,
             closed_emitted: false,
             chrome: ChromeState::new(),
         }
@@ -231,7 +228,6 @@ impl AiBubbleApp {
         let mut do_replace = false;
         let mut new_lang: Option<String> = None;
 
-        let copied_feedback = self.copied_feedback;
         let title_text = st.title.clone();
         let busy_now = st.busy;
         let can_replace = st.can_replace;
@@ -305,11 +301,8 @@ impl AiBubbleApp {
                             {
                                 do_replace = true;
                             }
-                            if has_body {
-                                let label = if copied_feedback { "Copied" } else { "Copy" };
-                                if ui.add(Button::secondary(label).icon(Icon::Copy)).clicked() {
-                                    do_copy = true;
-                                }
+                            if has_body && widgets::copy_button(ui, &st.body, "Copy").clicked() {
+                                do_copy = true;
                             }
                         });
                     });
@@ -317,7 +310,6 @@ impl AiBubbleApp {
         }
 
         if lang_changed {
-            self.copied_feedback = false;
             st.selected_lang_idx = lang_idx;
             if let Some((code, _)) = st.languages.get(lang_idx) {
                 new_lang = Some(code.clone());
@@ -326,9 +318,6 @@ impl AiBubbleApp {
                 st.busy = true;
                 st.status = "Translating…".to_owned();
             }
-        }
-        if do_copy {
-            self.copied_feedback = true;
         }
 
         egui::CentralPanel::default()
@@ -361,14 +350,11 @@ impl AiBubbleApp {
                                 }
                                 if !st.body.is_empty() {
                                     let mut text = st.body.clone();
-                                    let resp = ui.add(
-                                        egui::TextEdit::multiline(&mut text)
-                                            .frame(egui::Frame::NONE)
-                                            .desired_width(f32::INFINITY)
-                                            .interactive(false),
-                                    );
-                                    ui.ctx().accesskit_node_builder(resp.id, |b| {
-                                        b.set_label("AI response");
+                                    ui.add_enabled_ui(false, |ui| {
+                                        TextField::new(&mut text)
+                                            .name("AI response")
+                                            .rows(6)
+                                            .show(ui);
                                     });
                                 } else if !st.busy && st.warning.is_none() {
                                     widgets::small(ui, "No output returned.");
@@ -386,12 +372,10 @@ impl AiBubbleApp {
         drop(st);
 
         if let Some(code) = new_lang {
-            self.copied_feedback = false;
             self.emit(BubbleEvent::LangChanged { code });
             ctx.request_repaint_after(Duration::from_millis(80));
         }
         if do_copy {
-            ctx.copy_text(body_snapshot.clone());
             self.emit(BubbleEvent::Copy {
                 text: body_snapshot.clone(),
             });

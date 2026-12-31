@@ -511,18 +511,20 @@ impl SettingsWindow {
         let mut cancel_edit = false;
         let mut start_edit = false;
 
-        Row::new(title).help(help).show(ui, |ui, _| {
+        Row::new(title).help(help).show(ui, |ui, named| {
             crate::controls::in_order(ui, |ui| {
                 if editing {
                     if let Some((_, ref mut buf)) = self.editing_hotkey {
-                        let resp = ui.add(widgets::field(buf, "super+shift+o", 150.0));
+                        let resp = named(ui.add(widgets::field(buf, "super+shift+o", 150.0)));
                         if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             save_edit = Some(buf.trim().to_ascii_lowercase());
                         }
-                        if ui.add(Button::primary("Save").small()).clicked() {
+                        if a11y::for_what(ui.add(Button::primary("Save").small()), title).clicked()
+                        {
                             save_edit = Some(buf.trim().to_ascii_lowercase());
                         }
-                        if ui.add(Button::ghost("Cancel").small()).clicked() {
+                        if a11y::for_what(ui.add(Button::ghost("Cancel").small()), title).clicked()
+                        {
                             cancel_edit = true;
                         }
                     }
@@ -535,16 +537,19 @@ impl SettingsWindow {
                         widgets::keys(ui, &current);
                     }
                     let btn_label = if recording { "Cancel" } else { "Record" };
-                    if ui.add(Button::secondary(btn_label).small()).clicked() {
+                    if a11y::for_what(ui.add(Button::secondary(btn_label).small()), title).clicked()
+                    {
                         self.recording_key = if recording { None } else { Some(key) };
                         self.editing_hotkey = None;
                     }
-                    if !recording && ui.add(Button::ghost("Edit").small()).clicked() {
+                    if !recording
+                        && a11y::for_what(ui.add(Button::ghost("Edit").small()), title).clicked()
+                    {
                         start_edit = true;
                     }
                     if !current.is_empty()
                         && !recording
-                        && ui.add(Button::ghost("Clear").small()).clicked()
+                        && a11y::for_what(ui.add(Button::ghost("Clear").small()), title).clicked()
                     {
                         self.store.set_str(key, "");
                         self.save_and_notify();
@@ -925,7 +930,12 @@ impl SettingsWindow {
                     Row::new("Trigger blocklist")
                         .help("Window classes or titles where trigger expansion is paused.")
                         .show(ui, |ui, _| {
-                            if ui.add(Button::secondary("Edit…").small()).clicked() {
+                            if a11y::for_what(
+                                ui.add(Button::secondary("Edit…").small()),
+                                "Trigger blocklist",
+                            )
+                            .clicked()
+                            {
                                 let lines =
                                     self.store.get_string_list("trigger_blocklist_patterns");
                                 self.modal = Some(TextModal {
@@ -940,7 +950,12 @@ impl SettingsWindow {
                     Row::new("Snippet variables")
                         .help("Reusable key=value variables referenced as {var:key}.")
                         .show(ui, |ui, _| {
-                            if ui.add(Button::secondary("Edit…").small()).clicked() {
+                            if a11y::for_what(
+                                ui.add(Button::secondary("Edit…").small()),
+                                "Snippet variables",
+                            )
+                            .clicked()
+                            {
                                 let vars = self.store.get_string_map("snippet_variables");
                                 let text = vars
                                     .iter()
@@ -1003,7 +1018,8 @@ impl SettingsWindow {
                 format!("{count} pattern(s) active.")
             };
             Row::new("Blocklist").help(&help).show(ui, |ui, _| {
-                if ui.add(Button::secondary("Edit…").small()).clicked() {
+                if a11y::for_what(ui.add(Button::secondary("Edit…").small()), "Blocklist").clicked()
+                {
                     let lines = self.store.get_string_list("blocklist_patterns");
                     self.modal = Some(TextModal {
                         kind: TextModalKind::Blocklist,
@@ -1043,7 +1059,7 @@ impl SettingsWindow {
             ];
             for (title, help, tab) in links {
                 Row::new(title).help(help).show(ui, |ui, _| {
-                    if ui.add(Button::secondary("Open").small()).clicked() {
+                    if a11y::for_what(ui.add(Button::secondary("Open").small()), title).clicked() {
                         self.launch_plugins(tab);
                     }
                 });
@@ -1187,36 +1203,45 @@ impl SettingsWindow {
                             }
                         });
 
+                    let p = theme::palette(ui.ctx());
                     let size_help = self.models_size_label.clone();
-                    Row::new("Downloaded models")
-                        .help(&size_help)
-                        .show(ui, |ui, _| {
-                            if self.confirm_delete_models {
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .add(Button::destructive("Confirm delete").small())
-                                        .clicked()
-                                    {
-                                        let _ = fs::remove_dir_all(data_dir().join("models"));
-                                        let _ = fs::remove_dir_all(
-                                            crate::state::cache_dir().join("ov-cache/llm"),
-                                        );
-                                        self.confirm_delete_models = false;
-                                        self.models_size_label =
-                                            "No offline AI models downloaded.".to_owned();
-                                        self.status_toast = Some((
-                                            Tone::Info,
-                                            "Deleted cached offline AI models.".to_owned(),
-                                        ));
-                                    }
-                                    if ui.add(Button::secondary("Cancel").small()).clicked() {
-                                        self.confirm_delete_models = false;
-                                    }
-                                });
-                            } else if ui.add(Button::secondary("Delete…").small()).clicked() {
-                                self.confirm_delete_models = true;
-                            }
-                        });
+                    let row = if self.confirm_delete_models {
+                        Row::new("Downloaded models")
+                            .help(
+                                "Cached offline AI models will be deleted and re-downloaded if needed.",
+                            )
+                            .tint(p.error_tint)
+                            .tone(Tone::Error)
+                    } else {
+                        Row::new("Downloaded models").help(&size_help)
+                    };
+                    row.show(ui, |ui, _| {
+                        if self.confirm_delete_models {
+                            crate::controls::in_order(ui, |ui| {
+                                if ui
+                                    .add(Button::destructive("Confirm delete").small())
+                                    .clicked()
+                                {
+                                    let _ = fs::remove_dir_all(data_dir().join("models"));
+                                    let _ = fs::remove_dir_all(
+                                        crate::state::cache_dir().join("ov-cache/llm"),
+                                    );
+                                    self.confirm_delete_models = false;
+                                    self.models_size_label =
+                                        "No offline AI models downloaded.".to_owned();
+                                    self.status_toast = Some((
+                                        Tone::Info,
+                                        "Deleted cached offline AI models.".to_owned(),
+                                    ));
+                                }
+                                if ui.add(Button::ghost("Cancel").small()).clicked() {
+                                    self.confirm_delete_models = false;
+                                }
+                            });
+                        } else if ui.add(Button::secondary("Delete…").small()).clicked() {
+                            self.confirm_delete_models = true;
+                        }
+                    });
                 });
             }
             Column::Right => {
@@ -1232,37 +1257,48 @@ impl SettingsWindow {
                             }
                         });
 
-                    Row::new("Reset settings")
-                        .help("Restore all preferences to defaults. Installed plugins are kept.")
-                        .show(ui, |ui, _| {
-                            if self.confirm_reset {
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .add(Button::destructive("Confirm reset").small())
-                                        .clicked()
-                                    {
-                                        self.store.reset_to_defaults();
-                                        apply_theme_pref(ui.ctx(), &self.store.theme_pref());
-                                        window::follow_title_bar(
-                                            ui.ctx(),
-                                            &mut self.chrome.app_title_bar,
-                                            self.store.system_title_bar(),
-                                        );
-                                        self.confirm_reset = false;
-                                        self.save_and_notify();
-                                        self.status_toast = Some((
-                                            Tone::Info,
-                                            "Settings reset to defaults.".to_owned(),
-                                        ));
-                                    }
-                                    if ui.add(Button::secondary("Cancel").small()).clicked() {
-                                        self.confirm_reset = false;
-                                    }
-                                });
-                            } else if ui.add(Button::secondary("Reset…").small()).clicked() {
-                                self.confirm_reset = true;
-                            }
-                        });
+                    let p = theme::palette(ui.ctx());
+                    let reset_row = if self.confirm_reset {
+                        Row::new("Reset settings")
+                            .help(
+                                "All preferences will be restored to defaults. Installed plugins are kept.",
+                            )
+                            .tint(p.error_tint)
+                            .tone(Tone::Error)
+                    } else {
+                        Row::new("Reset settings").help(
+                            "Restore all preferences to defaults. Installed plugins are kept.",
+                        )
+                    };
+                    reset_row.show(ui, |ui, _| {
+                        if self.confirm_reset {
+                            crate::controls::in_order(ui, |ui| {
+                                if ui
+                                    .add(Button::destructive("Confirm reset").small())
+                                    .clicked()
+                                {
+                                    self.store.reset_to_defaults();
+                                    apply_theme_pref(ui.ctx(), &self.store.theme_pref());
+                                    window::follow_title_bar(
+                                        ui.ctx(),
+                                        &mut self.chrome.app_title_bar,
+                                        self.store.system_title_bar(),
+                                    );
+                                    self.confirm_reset = false;
+                                    self.save_and_notify();
+                                    self.status_toast = Some((
+                                        Tone::Info,
+                                        "Settings reset to defaults.".to_owned(),
+                                    ));
+                                }
+                                if ui.add(Button::ghost("Cancel").small()).clicked() {
+                                    self.confirm_reset = false;
+                                }
+                            });
+                        } else if ui.add(Button::secondary("Reset…").small()).clicked() {
+                            self.confirm_reset = true;
+                        }
+                    });
                 });
             }
         });
@@ -1283,7 +1319,9 @@ impl SettingsWindow {
             Row::new("First-run setup")
                 .help("Re-open the initial setup window.")
                 .show(ui, |ui, _| {
-                    if ui.add(Button::secondary("Open").small()).clicked() {
+                    if a11y::for_what(ui.add(Button::secondary("Open").small()), "First-run setup")
+                        .clicked()
+                    {
                         self.launch_onboarding();
                     }
                 });
@@ -1304,9 +1342,10 @@ impl SettingsWindow {
                 .help("Run `vinopop doctor --json` to inspect AI, display, and desktop state.")
                 .show(ui, |ui, _| {
                     crate::controls::in_order(ui, |ui| {
-                        if loading {
-                            widgets::spinner(ui);
-                        } else if ui.add(Button::secondary("Run check").small()).clicked() {
+                        if ui
+                            .add(Button::secondary("Run check").small().busy(loading))
+                            .clicked()
+                        {
                             self.refresh_doctor(ctx.clone());
                         }
                         if let Some(ref text) = output {
@@ -1317,15 +1356,12 @@ impl SettingsWindow {
             if let Some(ref text) = output {
                 widgets::group_section(ui, |ui| {
                     let mut preview = text.clone();
-                    let resp = ui.add(
-                        egui::TextEdit::multiline(&mut preview)
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(10)
-                            .interactive(false),
-                    );
-                    ui.ctx().accesskit_node_builder(resp.id, |b| {
-                        b.set_label("System check output");
+                    ui.add_enabled_ui(false, |ui| {
+                        TextField::new(&mut preview)
+                            .name("System check output")
+                            .mono()
+                            .rows(10)
+                            .show(ui);
                     });
                 });
             }

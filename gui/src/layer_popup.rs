@@ -356,7 +356,7 @@ impl State {
                     }
                     egui::ViewportCommand::InnerSize(size) => self.resize(*size),
                     // Sent with the position, after InnerSize, on every show.
-                    egui::ViewportCommand::OuterPosition(_) => self.show(app, qh),
+                    egui::ViewportCommand::OuterPosition(_) => self.show(ctx, app, qh),
                     _ => {}
                 }
             }
@@ -372,11 +372,12 @@ impl State {
     /// A fresh layer surface on the output under the popup's position: each
     /// show may be on another monitor, and takes the keyboard only when the
     /// hotkey opened it.
-    fn show(&mut self, app: &PopupApp, qh: &QueueHandle<Self>) {
+    fn show(&mut self, ctx: &egui::Context, app: &PopupApp, qh: &QueueHandle<Self>) {
         let (pos, via_hotkey) = match app.state.lock() {
             Ok(st) if st.visible => (st.pos, st.via_hotkey),
             _ => return,
         };
+        vino_ui::theme::follow_desktop(ctx);
         self.hide();
         let OutputMatch {
             output,
