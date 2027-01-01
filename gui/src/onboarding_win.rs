@@ -113,8 +113,7 @@ impl OnboardingWindow {
 
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
-                        widgets::switch(ui, &mut self.dont_show_again, "Don't show this again");
-                        ui.label("Don't show this again");
+                        widgets::checkbox(ui, &mut self.dont_show_again, "Don't show this again");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.add(Button::primary("Get started")).clicked() {
                                 finish = true;

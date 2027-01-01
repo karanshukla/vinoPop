@@ -245,6 +245,10 @@ pub struct PluginManagerWindow {
     wizard: Option<RecipeWizardState>,
     /// The custom action whose Delete waits for a second click.
     confirm_delete: Option<PathBuf>,
+    /// The available plugin filename whose Remove waits for confirmation.
+    confirm_remove_available: Option<String>,
+    /// The installed plugin filename whose Remove waits for confirmation.
+    confirm_remove_installed: Option<String>,
     search: String,
     toast: Option<(Tone, String)>,
 }
@@ -261,6 +265,8 @@ impl PluginManagerWindow {
             order_items: Vec::new(),
             wizard: None,
             confirm_delete: None,
+            confirm_remove_available: None,
+            confirm_remove_installed: None,
             search: String::new(),
             toast: None,
         };
@@ -593,38 +599,71 @@ impl PluginManagerWindow {
             return;
         }
 
+        let p = theme::palette(ui.ctx());
         let mut install_target: Option<ManifestEntry> = None;
         let mut update_target: Option<ManifestEntry> = None;
         let mut remove_target: Option<ManifestEntry> = None;
+        let mut confirm_remove = self.confirm_remove_available.clone();
         widgets::group(ui, |ui| {
             for entry in &entries {
                 let installed = self.is_entry_installed(entry);
                 let outdated = installed && self.is_entry_outdated(entry);
+                let filename = entry.filename();
                 let title = if entry.title.is_empty() {
-                    entry.filename()
+                    filename
                 } else {
                     &entry.title
                 };
                 let desc = entry.description.replace('→', "->").replace('↔', "<->");
-                Row::new(title).help(&desc).show(ui, |ui, _| {
+                let confirming =
+                    installed && self.confirm_remove_available.as_deref() == Some(filename);
+                let row = if confirming {
+                    Row::new(title)
+                        .help("This plugin will be removed from your plugins folder.")
+                        .tint(p.error_tint)
+                        .tone(Tone::Error)
+                } else {
+                    Row::new(title).help(&desc)
+                };
+                row.show(ui, |ui, _| {
                     crate::controls::in_order(ui, |ui| {
+                        if confirming {
+                            if a11y::for_what(ui.add(Button::destructive("Remove").small()), title)
+                                .clicked()
+                            {
+                                remove_target = Some(entry.clone());
+                                confirm_remove = None;
+                            }
+                            if ui.add(Button::ghost("Cancel").small()).clicked() {
+                                confirm_remove = None;
+                            }
+                            return;
+                        }
                         if !entry.category.is_empty() {
                             widgets::tag(ui, Tone::Neutral, &entry.category);
                         }
                         if installed {
-                            if outdated && ui.add(Button::primary("Update").small()).clicked() {
+                            if outdated
+                                && a11y::for_what(ui.add(Button::tonal("Update").small()), title)
+                                    .clicked()
+                            {
                                 update_target = Some(entry.clone());
                             }
-                            if ui.add(Button::secondary("Remove").small()).clicked() {
-                                remove_target = Some(entry.clone());
+                            if a11y::for_what(ui.add(Button::secondary("Remove").small()), title)
+                                .clicked()
+                            {
+                                confirm_remove = Some(filename.to_owned());
                             }
-                        } else if ui.add(Button::primary("Install").small()).clicked() {
+                        } else if a11y::for_what(ui.add(Button::tonal("Install").small()), title)
+                            .clicked()
+                        {
                             install_target = Some(entry.clone());
                         }
                     });
                 });
             }
         });
+        self.confirm_remove_available = confirm_remove;
 
         if let Some(e) = install_target {
             self.install_entry(&e, false);
@@ -646,11 +685,13 @@ impl PluginManagerWindow {
             );
             return;
         }
+        let p = theme::palette(ui.ctx());
         let mut disabled: HashSet<String> = self
             .store
             .get_string_list("disabled_plugins")
             .into_iter()
             .collect();
+        let mut confirm_remove = self.confirm_remove_installed.clone();
         let mut remove_file: Option<String> = None;
         let mut changed = false;
 
@@ -658,7 +699,30 @@ impl PluginManagerWindow {
             for (file, ids) in &self.installed_files {
                 let mut enabled = ids.iter().any(|id| !disabled.contains(id));
                 let help = ids.join(", ");
-                Row::new(file).help(&help).show(ui, |ui, _| {
+                let confirming = self.confirm_remove_installed.as_deref() == Some(file.as_str());
+                let row = if confirming {
+                    Row::new(file)
+                        .help("This plugin file will be permanently deleted.")
+                        .tint(p.error_tint)
+                        .tone(Tone::Error)
+                } else {
+                    Row::new(file).help(&help)
+                };
+                row.show(ui, |ui, _| {
+                    if confirming {
+                        crate::controls::in_order(ui, |ui| {
+                            if a11y::for_what(ui.add(Button::destructive("Remove").small()), file)
+                                .clicked()
+                            {
+                                remove_file = Some(file.clone());
+                                confirm_remove = None;
+                            }
+                            if ui.add(Button::ghost("Cancel").small()).clicked() {
+                                confirm_remove = None;
+                            }
+                        });
+                        return;
+                    }
                     ui.horizontal(|ui| {
                         if widgets::switch(ui, &mut enabled, file).changed() {
                             for id in ids {
@@ -670,13 +734,16 @@ impl PluginManagerWindow {
                             }
                             changed = true;
                         }
-                        if ui.add(Button::secondary("Remove").small()).clicked() {
-                            remove_file = Some(file.clone());
+                        if a11y::for_what(ui.add(Button::secondary("Remove").small()), file)
+                            .clicked()
+                        {
+                            confirm_remove = Some(file.clone());
                         }
                     });
                 });
             }
         });
+        self.confirm_remove_installed = confirm_remove;
 
         if changed {
             let mut list: Vec<String> = disabled.into_iter().collect();
@@ -708,6 +775,7 @@ impl PluginManagerWindow {
             return;
         }
 
+        let p = theme::palette(ui.ctx());
         let mut disabled: HashSet<String> = self
             .store
             .get_string_list("disabled_plugins")
@@ -722,45 +790,58 @@ impl PluginManagerWindow {
         widgets::group(ui, |ui| {
             for (path, recipe) in &self.recipes {
                 let mut enabled = recipe.enabled && !disabled.contains(&recipe.name);
+                let label = recipe.display_label();
                 let help = format!("{} · {}", recipe.name, recipe.action.kind);
-                Row::new(recipe.display_label())
-                    .help(&help)
-                    .show(ui, |ui, _| {
-                        if self.confirm_delete.as_ref() == Some(path) {
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add(Button::destructive("Confirm delete").small())
-                                    .clicked()
-                                {
-                                    delete_req = Some(path.clone());
-                                    confirm_req = None;
-                                }
-                                if ui.add(Button::secondary("Cancel").small()).clicked() {
-                                    confirm_req = None;
-                                }
-                            });
-                            return;
-                        }
-                        ui.horizontal(|ui| {
-                            if widgets::switch(ui, &mut enabled, &recipe.name).changed() {
-                                if enabled {
-                                    disabled.remove(&recipe.name);
-                                    if !recipe.enabled {
-                                        switch_on = Some((path.clone(), recipe.clone()));
-                                    }
-                                } else {
-                                    disabled.insert(recipe.name.clone());
-                                }
-                                disabled_changed = true;
+                let confirming = self.confirm_delete.as_ref() == Some(path);
+                let row = if confirming {
+                    Row::new(label)
+                        .help("This custom action will be permanently deleted.")
+                        .tint(p.error_tint)
+                        .tone(Tone::Error)
+                } else {
+                    Row::new(label).help(&help)
+                };
+                row.show(ui, |ui, _| {
+                    if confirming {
+                        crate::controls::in_order(ui, |ui| {
+                            if a11y::for_what(
+                                ui.add(Button::destructive("Confirm delete").small()),
+                                label,
+                            )
+                            .clicked()
+                            {
+                                delete_req = Some(path.clone());
+                                confirm_req = None;
                             }
-                            if ui.add(Button::secondary("Edit").small()).clicked() {
-                                edit_req = Some((path.clone(), recipe.clone()));
-                            }
-                            if ui.add(Button::ghost("Delete…").small()).clicked() {
-                                confirm_req = Some(path.clone());
+                            if ui.add(Button::ghost("Cancel").small()).clicked() {
+                                confirm_req = None;
                             }
                         });
+                        return;
+                    }
+                    ui.horizontal(|ui| {
+                        if widgets::switch(ui, &mut enabled, &recipe.name).changed() {
+                            if enabled {
+                                disabled.remove(&recipe.name);
+                                if !recipe.enabled {
+                                    switch_on = Some((path.clone(), recipe.clone()));
+                                }
+                            } else {
+                                disabled.insert(recipe.name.clone());
+                            }
+                            disabled_changed = true;
+                        }
+                        if a11y::for_what(ui.add(Button::secondary("Edit").small()), label)
+                            .clicked()
+                        {
+                            edit_req = Some((path.clone(), recipe.clone()));
+                        }
+                        if a11y::for_what(ui.add(Button::ghost("Delete…").small()), label).clicked()
+                        {
+                            confirm_req = Some(path.clone());
+                        }
                     });
+                });
             }
         });
 
@@ -804,21 +885,25 @@ impl PluginManagerWindow {
             for (idx, item) in self.order_items.iter().enumerate() {
                 Row::new(item).show(ui, |ui, _| {
                     crate::controls::in_order(ui, |ui| {
-                        if ui
-                            .add_enabled(
+                        if a11y::for_what(
+                            ui.add_enabled(
                                 idx > 0,
                                 Button::secondary("Up").icon(Icon::ArrowUp).small(),
-                            )
-                            .clicked()
+                            ),
+                            item,
+                        )
+                        .clicked()
                         {
                             swap = Some((idx, idx - 1));
                         }
-                        if ui
-                            .add_enabled(
+                        if a11y::for_what(
+                            ui.add_enabled(
                                 idx + 1 < len,
                                 Button::secondary("Down").icon(Icon::ArrowDown).small(),
-                            )
-                            .clicked()
+                            ),
+                            item,
+                        )
+                        .clicked()
                         {
                             swap = Some((idx, idx + 1));
                         }
@@ -884,11 +969,11 @@ impl PluginManagerWindow {
                                 let selected = wiz.recipe.action.kind == key;
                                 Row::new(title).help(help).show(ui, |ui, _| {
                                     let btn = if selected {
-                                        Button::primary("Selected").small()
+                                        Button::tonal("Selected").small()
                                     } else {
                                         Button::secondary("Choose").small()
                                     };
-                                    if ui.add(btn).clicked() {
+                                    if a11y::for_what(ui.add(btn), title).clicked() {
                                         wiz.recipe.action.kind = key.to_owned();
                                         if wiz.recipe.action.template.is_empty()
                                             || wiz.recipe.action.template
@@ -1008,20 +1093,26 @@ impl PluginManagerWindow {
                         });
                         if !wiz.all_content_types {
                             ui.add_space(6.0);
-                            let types = ["url", "email", "path", "command", "plain_text"];
+                            let types = [
+                                ("url", "URL"),
+                                ("email", "Email address"),
+                                ("path", "File path"),
+                                ("command", "Shell command"),
+                                ("plain_text", "Plain text"),
+                            ];
                             widgets::group(ui, |ui| {
-                                for ct in types {
-                                    let mut on = wiz.recipe.content_types.iter().any(|c| c == ct);
-                                    Row::new(ct).show(ui, |ui, _| {
-                                        if widgets::switch(ui, &mut on, ct).changed() {
+                                widgets::group_section(ui, |ui| {
+                                    for (ct, label) in types {
+                                        let mut on = wiz.recipe.content_types.iter().any(|c| c == ct);
+                                        if widgets::checkbox(ui, &mut on, label).changed() {
                                             if on {
                                                 wiz.recipe.content_types.push(ct.to_owned());
                                             } else {
                                                 wiz.recipe.content_types.retain(|c| c != ct);
                                             }
                                         }
-                                    });
-                                }
+                                    }
+                                });
                             });
                         }
                     }
@@ -1294,15 +1385,15 @@ mod tests {
         );
         harness.run_steps(2);
 
-        harness.get_by_label("Delete…").click();
+        harness.get_by_label("Delete… mine").click();
         harness.run_steps(3);
         assert!(path.is_file());
-        harness.get_by_label("Confirm delete");
+        harness.get_by_label("Confirm delete mine");
 
         harness.get_by_label("Cancel").click();
         harness.run_steps(3);
         assert!(path.is_file());
-        assert!(harness.query_by_label("Confirm delete").is_none());
-        harness.get_by_label("Delete…");
+        assert!(harness.query_by_label("Confirm delete mine").is_none());
+        harness.get_by_label("Delete… mine");
     }
 }

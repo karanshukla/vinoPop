@@ -228,6 +228,7 @@ pub struct PopupApp {
     /// backend, which places the bar itself.
     monitors: Vec<Monitor>,
     pub on_x11: bool,
+    focused: bool,
 }
 
 impl PopupApp {
@@ -241,6 +242,7 @@ impl PopupApp {
             applied_theme: None,
             monitors: Vec::new(),
             on_x11: false,
+            focused: false,
         }
     }
 
@@ -297,15 +299,22 @@ impl PopupApp {
             self.applied_theme = Some(pref);
         }
 
+        let now_focused = ctx.input(|i| i.focused);
+        let focus_gained = now_focused && !self.focused;
+        self.focused = now_focused;
+
         if st.dirty_viewport {
             st.dirty_viewport = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(st.visible));
             if st.visible {
+                theme::follow_desktop(&ctx);
                 if self.on_x11 {
                     self.monitors = outputs::session_monitors();
                 }
                 self.place(&ctx, st.pos, st.estimated_size().into());
             }
+        } else if focus_gained && st.visible {
+            theme::follow_desktop(&ctx);
         }
 
         if !st.visible {
@@ -456,7 +465,7 @@ impl PopupApp {
                                 if overflow_selected {
                                     ui.painter().rect_stroke(
                                         resp.rect,
-                                        theme::shape::MEDIUM,
+                                        theme::shape::full(resp.rect.height()),
                                         egui::Stroke::new(1.5, p.accent),
                                         egui::StrokeKind::Inside,
                                     );
@@ -475,7 +484,7 @@ impl PopupApp {
                                 if overflow_selected {
                                     ui.painter().rect_stroke(
                                         resp.rect,
-                                        theme::shape::MEDIUM,
+                                        theme::shape::full(resp.rect.height()),
                                         egui::Stroke::new(1.5, p.accent),
                                         egui::StrokeKind::Inside,
                                     );
@@ -698,6 +707,7 @@ fn draw_popup_button(
         egui::vec2(icon_size + pad.x * 2.0, icon_size + pad.y * 2.0)
     };
     let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+    let enabled = ui.is_enabled();
     let dark = ui.ctx().theme() == egui::Theme::Dark;
     let accent = tile_accent_for(&spec.icon, dark, p);
     let tile_fill = if color_tiles {
@@ -706,9 +716,9 @@ fn draw_popup_button(
     } else {
         egui::Color32::TRANSPARENT
     };
-    let bg = if resp.is_pointer_button_down_on() {
+    let bg = if enabled && resp.is_pointer_button_down_on() {
         p.pressed
-    } else if resp.hovered() || selected {
+    } else if enabled && (resp.hovered() || selected) {
         if color_tiles {
             let alpha = if dark { 72 } else { 48 };
             egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha)
@@ -718,7 +728,8 @@ fn draw_popup_button(
     } else {
         tile_fill
     };
-    let radius = if resp.is_pointer_button_down_on() {
+    let bg = if enabled { bg } else { bg.gamma_multiply(0.5) };
+    let radius = if enabled && resp.is_pointer_button_down_on() {
         theme::shape::SMALL
     } else {
         theme::shape::MEDIUM
@@ -726,7 +737,7 @@ fn draw_popup_button(
     if bg != egui::Color32::TRANSPARENT {
         ui.painter().rect_filled(rect, radius, bg);
     }
-    if selected {
+    if selected && enabled {
         ui.painter().rect_stroke(
             rect,
             radius,
@@ -735,19 +746,28 @@ fn draw_popup_button(
         );
     } else if color_tiles {
         let stroke_alpha = if dark { 70 } else { 55 };
+        let stroke_color =
+            egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), stroke_alpha);
         ui.painter().rect_stroke(
             rect,
             radius,
             egui::Stroke::new(
                 1.0,
-                egui::Color32::from_rgba_unmultiplied(
-                    accent.r(),
-                    accent.g(),
-                    accent.b(),
-                    stroke_alpha,
-                ),
+                if enabled {
+                    stroke_color
+                } else {
+                    stroke_color.gamma_multiply(0.5)
+                },
             ),
             egui::StrokeKind::Inside,
+        );
+    }
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(2.0, p.accent),
+            egui::StrokeKind::Outside,
         );
     }
     let icon_rect = egui::Rect::from_center_size(
@@ -763,10 +783,15 @@ fn draw_popup_button(
     );
     let ground = p.surface.blend(bg);
     let readable = |ratio| {
-        if color_tiles {
+        let color = if color_tiles {
             readable_on(accent, ground, p.text, ratio)
         } else {
             p.text
+        };
+        if enabled {
+            color
+        } else {
+            color.gamma_multiply(0.5)
         }
     };
     match glyph {
@@ -793,15 +818,20 @@ fn draw_popup_button(
             icon_rect.right() + label_gap,
             rect.center().y - galley.size().y * 0.5,
         );
-        ui.painter().galley(pos, galley, p.text);
+        let text_color = if enabled {
+            p.text
+        } else {
+            p.text.gamma_multiply(0.5)
+        };
+        ui.painter().galley(pos, galley, text_color);
     }
     let tip = if spec.tooltip.is_empty() {
         spec.label.as_str()
     } else {
         spec.tooltip.as_str()
     };
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
-    resp.on_hover_text(tip).clicked()
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tip));
+    enabled && resp.on_hover_text(tip).clicked()
 }
 
 impl eframe::App for PopupApp {

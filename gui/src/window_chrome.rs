@@ -265,7 +265,7 @@ pub fn fixed_controls(ui: &mut egui::Ui) {
                     (egui::Color32::TRANSPARENT, p.muted)
                 };
                 let painter = ui.painter();
-                painter.rect_filled(rect, BUTTON / 2.0, fill);
+                painter.rect_filled(rect, theme::shape::full(BUTTON), fill);
                 let stroke = egui::Stroke::new(GLYPH_STROKE, color);
                 let c = rect.center();
                 let half = (vino_ui::icons::SIZE * (5.0 / 24.0)).round();

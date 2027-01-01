@@ -118,15 +118,12 @@ impl ConfirmRunApp {
                 egui::ScrollArea::vertical()
                     .max_height((ui.available_height() - 52.0).max(60.0))
                     .show(ui, |ui| {
-                        let resp = ui.add(
-                            egui::TextEdit::multiline(&mut self.command)
-                                .font(egui::TextStyle::Monospace)
-                                .desired_width(f32::INFINITY)
-                                .desired_rows(5)
-                                .interactive(self.editing),
-                        );
-                        ui.ctx().accesskit_node_builder(resp.id, |b| {
-                            b.set_label("Command to run");
+                        ui.add_enabled_ui(self.editing, |ui| {
+                            widgets::TextField::new(&mut self.command)
+                                .name("Command to run")
+                                .mono()
+                                .rows(5)
+                                .show(ui);
                         });
                     });
                 ui.add_space(12.0);

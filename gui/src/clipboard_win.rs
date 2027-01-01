@@ -104,6 +104,8 @@ pub struct ClipboardWindow {
     chrome: ChromeState,
     editor: Option<SnippetEditor>,
     show_guide: bool,
+    confirm_delete_history: Option<String>,
+    confirm_delete_snippet: Option<String>,
 }
 
 impl ClipboardWindow {
@@ -127,6 +129,8 @@ impl ClipboardWindow {
             chrome: ChromeState::new(),
             editor: None,
             show_guide: false,
+            confirm_delete_history: None,
+            confirm_delete_snippet: None,
         }
     }
 
@@ -164,6 +168,11 @@ impl ClipboardWindow {
                 self.show_guide = false;
                 return;
             }
+            if self.confirm_delete_history.is_some() || self.confirm_delete_snippet.is_some() {
+                self.confirm_delete_history = None;
+                self.confirm_delete_snippet = None;
+                return;
+            }
             if !self.search.is_empty() {
                 self.search.clear();
                 self.selected_idx = 0;
@@ -180,6 +189,8 @@ impl ClipboardWindow {
                 ClipboardTab::Snippets => ClipboardTab::Recent,
             };
             self.selected_idx = 0;
+            self.confirm_delete_history = None;
+            self.confirm_delete_snippet = None;
         }
 
         let hdr = self.chrome.header_colors(&ctx);
@@ -206,7 +217,7 @@ impl ClipboardWindow {
                             self.show_guide = !self.show_guide;
                         }
                         if ui
-                            .add(Button::primary("New snippet").icon(Icon::Plus).small())
+                            .add(Button::tonal("New snippet").icon(Icon::Plus).small())
                             .clicked()
                         {
                             self.editor = Some(SnippetEditor {
@@ -228,6 +239,8 @@ impl ClipboardWindow {
                         {
                             self.tab = ClipboardTab::Recent;
                             self.selected_idx = 0;
+                            self.confirm_delete_history = None;
+                            self.confirm_delete_snippet = None;
                         }
                         if widgets::tab(
                             ui,
@@ -240,6 +253,8 @@ impl ClipboardWindow {
                         {
                             self.tab = ClipboardTab::Snippets;
                             self.selected_idx = 0;
+                            self.confirm_delete_history = None;
+                            self.confirm_delete_snippet = None;
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -308,6 +323,7 @@ impl ClipboardWindow {
                             }
                         }
 
+                        let mut confirm_history = self.confirm_delete_history.clone();
                         widgets::group(ui, |ui| {
                             for (i, item) in filtered.iter().enumerate() {
                                 let label = if item.preview.is_empty() {
@@ -317,8 +333,36 @@ impl ClipboardWindow {
                                 };
                                 let title = truncate_one_line(label, 68);
                                 let selected = i == self.selected_idx;
-                                Row::new(&title).help(&item.timestamp).show(ui, |ui, _| {
+                                let confirming = self.confirm_delete_history.as_deref()
+                                    == Some(item.id.as_str());
+                                let row = if confirming {
+                                    Row::new(&title)
+                                        .help("This clipboard entry will be permanently removed.")
+                                        .tint(p.error_tint)
+                                        .tone(vino_ui::Tone::Error)
+                                } else {
+                                    Row::new(&title).help(&item.timestamp)
+                                };
+                                row.show(ui, |ui, _| {
                                     crate::controls::in_order(ui, |ui| {
+                                        if confirming {
+                                            if a11y::for_what(
+                                                ui.add(Button::destructive("Delete").small()),
+                                                &title,
+                                            )
+                                            .clicked()
+                                            {
+                                                action_to_emit =
+                                                    Some(ClipboardAction::DeleteHistory {
+                                                        id: item.id.clone(),
+                                                    });
+                                                confirm_history = None;
+                                            }
+                                            if ui.add(Button::ghost("Cancel").small()).clicked() {
+                                                confirm_history = None;
+                                            }
+                                            return;
+                                        }
                                         let paste_btn = if selected {
                                             Button::primary("Paste").small()
                                         } else {
@@ -355,14 +399,13 @@ impl ClipboardWindow {
                                         )
                                         .clicked()
                                         {
-                                            action_to_emit = Some(ClipboardAction::DeleteHistory {
-                                                id: item.id.clone(),
-                                            });
+                                            confirm_history = Some(item.id.clone());
                                         }
                                     });
                                 });
                             }
                         });
+                        self.confirm_delete_history = confirm_history;
                     }
                     ClipboardTab::Snippets => {
                         let filtered: Vec<SnippetItem> = self
@@ -405,12 +448,41 @@ impl ClipboardWindow {
                             }
                         }
 
+                        let mut confirm_snippet = self.confirm_delete_snippet.clone();
                         widgets::group(ui, |ui| {
                             for (i, snip) in filtered.iter().enumerate() {
                                 let help = truncate_one_line(&snip.body, 72);
                                 let selected = i == self.selected_idx;
-                                Row::new(&snip.name).help(&help).show(ui, |ui, _| {
+                                let confirming = self.confirm_delete_snippet.as_deref()
+                                    == Some(snip.id.as_str());
+                                let row = if confirming {
+                                    Row::new(&snip.name)
+                                        .help("This snippet will be permanently deleted.")
+                                        .tint(p.error_tint)
+                                        .tone(vino_ui::Tone::Error)
+                                } else {
+                                    Row::new(&snip.name).help(&help)
+                                };
+                                row.show(ui, |ui, _| {
                                     crate::controls::in_order(ui, |ui| {
+                                        if confirming {
+                                            if a11y::for_what(
+                                                ui.add(Button::destructive("Delete").small()),
+                                                &snip.name,
+                                            )
+                                            .clicked()
+                                            {
+                                                action_to_emit =
+                                                    Some(ClipboardAction::DeleteSnippet {
+                                                        id: snip.id.clone(),
+                                                    });
+                                                confirm_snippet = None;
+                                            }
+                                            if ui.add(Button::ghost("Cancel").small()).clicked() {
+                                                confirm_snippet = None;
+                                            }
+                                            return;
+                                        }
                                         if !snip.trigger.is_empty() {
                                             widgets::tag(ui, vino_ui::Tone::Neutral, &snip.trigger);
                                         }
@@ -454,14 +526,13 @@ impl ClipboardWindow {
                                         )
                                         .clicked()
                                         {
-                                            action_to_emit = Some(ClipboardAction::DeleteSnippet {
-                                                id: snip.id.clone(),
-                                            });
+                                            confirm_snippet = Some(snip.id.clone());
                                         }
                                     });
                                 });
                             }
                         });
+                        self.confirm_delete_snippet = confirm_snippet;
                     }
                 });
             });
